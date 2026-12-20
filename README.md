@@ -8,6 +8,18 @@ Samostatný webový projekt v Projectoru. Produkce: https://hosting.pilsfree.net
 - **Účet:** vlastní historie, skóre a statistiky. Veřejný žebříček bere jen online partie s více lidmi. Partie hosta nevytváří záznam v žebříčku. Domácí partie uložená pod přihlášeným účtem se eviduje pouze pro první (přihlášené) místo.
 - **Vzhled:** mobil používá upravenou integraci současného originálního webového ovladače. Pozadí, efekty, hudba a výsledková sekvence jsou ze hry GameCenter. Plocha pro široké obrazovky je webová rekonstrukce TV stolu, nikoli bitmapový otisk obrazovky Androidu. Složka `reference/` zachovává TV podklady použité při portu.
 
+## Jak hra vypadá
+
+<table>
+<tr><th>iPhone · na výšku</th><th>iPad · na šířku</th></tr>
+<tr>
+<td><a href="docs/screenshots/iphone.png"><img src="docs/screenshots/iphone.png" alt="Webová hra na iPhonu: pět kostek, zlatý kalíšek a bodovací tlačítka" width="230"></a></td>
+<td><a href="docs/screenshots/ipad.png"><img src="docs/screenshots/ipad.png" alt="Webová hra na iPadu: široký zimní stůl s modrým kalíškem a bodovací tabulkou" width="700"></a></td>
+</tr>
+</table>
+
+Snímky z odehrané ukázkové partie ve WebKitu v rozměrech iPhonu a iPadu. Zobrazují webovou hru, ne nativní aplikaci.
+
 ## Port pro iPad a iPhone
 
 Začni v [návodu pro iPadOS a iOS](docs/IPAD-PORT.md). Popisuje nativní postup i rychlý prototyp ve WebKitu, včetně ovládání, síťové hry, statistik a testů. Větev `main` obsahuje aktuální webovou hru; historický tag `v1.0.22` zachovává ranní export pro Android GameCenter.
