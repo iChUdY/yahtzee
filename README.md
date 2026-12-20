@@ -4,9 +4,15 @@
 
 Pět kostek, třináct kombinací a zimní stůl pro jednoho až čtyři hráče. V jednom repozitáři najdeš web, vlastní server pro online partie a nativní Android.
 
-**[Hrát živé demo na HUBu](https://hosting.pilsfree.net/chudy/yahtzee/)** · [Spustit vlastní server](docs/SELF-HOST.md) · [Sestavit Android](android/README.md) · [Portovat na iPhone a iPad](docs/IPAD-PORT.md)
+## Živé demo
 
-Demo běží na veřejném hostingu. Vlastní instalace tuto adresu ani žádnou službu původní aplikace nepotřebuje.
+### [Hrát Yahtzee v prohlížeči](https://hosting.pilsfree.net/chudy/yahtzee/)
+
+**Přímá adresa:** <https://hosting.pilsfree.net/chudy/yahtzee/>
+
+Demo běží na veřejném hostingu. Vlastní instalace tuto adresu nepotřebuje.
+
+[Spustit vlastní server](docs/SELF-HOST.md) · [Sestavit Android](android/README.md) · [Portovat na iPhone a iPad](docs/IPAD-PORT.md)
 
 | Režim | Kde hraješ | Připojení |
 | --- | --- | --- |
