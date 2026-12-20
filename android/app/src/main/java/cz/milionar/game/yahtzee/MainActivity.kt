@@ -347,9 +347,9 @@ class MainActivity : Activity() {
     }
 
     private fun legal(m:Match,i:Int):Boolean {
-        if(page!="play"||m.finished)return false
+        if(page!="play"||m.finished||handoff)return false
         if(i==19)return true
-        if(handoff||roll!=null||seats[m.active].bot)return false
+        if(roll!=null||seats[m.active].bot)return false
         return when(i){0->timeToRoll(m);in 1..5->m.canHold;in 6..18->m.options[i-6]>=0;else->false}
     }
 
@@ -454,13 +454,13 @@ class MainActivity : Activity() {
             stopClock()
             persist()
             ui.postDelayed({if(page=="play" && match===next && handoff)pass()},Finale.SETTLE)
-        } else scheduleBot()
+        } else scheduleBot(930)
     }
 
-    private fun scheduleBot() {
+    private fun scheduleBot(delay:Long=470) {
         ui.removeCallbacks(botTick)
         val m=match?:return
-        if(visible&&page=="play"&&roll==null&&!m.finished&&seats[m.active].bot)ui.postDelayed(botTick,470)
+        if(visible&&page=="play"&&roll==null&&!m.finished&&seats[m.active].bot)ui.postDelayed(botTick,delay)
     }
 
     private fun moveBot() {
@@ -641,7 +641,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Compatibility back callback for API 24+")
     override fun onBackPressed(){when(page){
-        "play"->if(match?.finished==true)complete(true) else pause()
+        "play"->when {
+            match?.finished==true->complete(true)
+            handoff->pass()
+            else->pause()
+        }
         "pause"->if(handoff)pass() else play()
         "finish"->if(!resultsReady)showFinish(true) else menu()
         "detail","finish-records"->showFinish(true)
