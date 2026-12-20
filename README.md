@@ -22,6 +22,12 @@ Demo běží na veřejném hostingu. Vlastní instalace tuto adresu nepotřebuje
 
 Ve webu je offline režim dostupný po prvním úplném načtení přes HTTPS nebo localhost.
 
+## Aktuální funkce
+
+- Nové 3D kostky se společnou perspektivou, tři stupně celoplošné oslavy Yahtzee a samostatná animace připsaných bodů.
+- Pravidla žolíka a bonusů, přehledné výsledkové tabule, detail skóre, tituly a rekordy.
+- Web navíc nabízí veřejné a soukromé stoly, diváky, chat v lobby i u stolu a reakce během hry. Na Androidu zůstává hra samostatná a offline.
+
 ## Jak hra vypadá
 
 <table>
