@@ -58,9 +58,15 @@ function fx(key:string){
   void a.play().catch(()=>{})
 }
 function clearFX(){for(const t of fxTimers)clearTimeout(t);fxTimers=[]}
-function unlockAudio(){soundTrack()}
-window.addEventListener('pointerdown',unlockAudio,{once:true})
-window.addEventListener('keydown',unlockAudio,{once:true})
+function unlockAudio(){if(sound&&music.paused)soundTrack()}
+for(const event of ['pointerup','touchend','click','keydown'])window.addEventListener(event,unlockAudio,{capture:true,passive:true})
+function shareSound(){if(port&&interaction)port.postMessage({type:'soundPreference',interaction,enabled:sound})}
+function chooseSound(enabled:boolean){
+  sound=enabled
+  localStorage.setItem('yahtzee-sound',sound?'on':'off')
+  if(!sound)clearFX()
+  soundTrack();shareSound()
+}
 function top(){
   $('identity').textContent=info?.account?.name||'Host'
   $('crumb').textContent=state?state.code:'Zimní stůl'
@@ -130,7 +136,7 @@ function openPauseDialog(){
   const r=state
   const d=el('dialog','','tv-pause-dialog')
   const soundBtn=btn(sound?'Zvuk: Zapnuto':'Zvuk: Vypnuto',()=>{
-    sound=!sound;localStorage.setItem('yahtzee-sound',sound?'on':'off');soundTrack()
+    chooseSound(!sound)
     soundBtn.textContent=sound?'Zvuk: Zapnuto':'Zvuk: Vypnuto'
   })
   const items:HTMLElement[]=[
@@ -290,13 +296,19 @@ function push(){
   if(!port||!state)return
   const id=state.mode==='local'?'local':state.view.me.at>=0?'seat'+state.view.me.at:'watch'
   port.postMessage({type:'view',view:state.view,me:{id},lang:'cs',...(interaction?{}:{resumed:true,interaction:interaction=crypto.randomUUID().replace(/-/g,'').slice(0,24)})})
+  shareSound()
 }
 window.addEventListener('message',e=>{
-  if(!frame||e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.ready!==nonce)return
+  if(!frame||e.source!==frame.contentWindow||e.origin!==location.origin)return
+  if(e.data?.yahtzeeSound===nonce&&typeof e.data.enabled==='boolean'){chooseSound(e.data.enabled);return}
+  if(e.data?.ready!==nonce)return
   const ch=new MessageChannel();port?.close();port=ch.port1;interaction=''
   const p=port; p.onmessage=({data:d})=>{
     if(p!==port)return
-    if(d.type==='ready'){push();return}
+    if(d.type==='ready'||d.type==='refresh'){
+      if(d.type==='refresh')interaction=''
+      push();return
+    }
     if(d.type!=='input'||!state)return
     const payload=d.payload
     if(!payload||typeof payload.op!=='string')return
@@ -352,7 +364,7 @@ function renderRoom(){
   else if(next==='board')board()
   else controller()
 }
-$('audio').onclick=()=>{sound=!sound;localStorage.setItem('yahtzee-sound',sound?'on':'off');soundTrack()}
+$('audio').onclick=()=>{chooseSound(!sound)}
 $('home').onclick=()=>$('exit').hidden?landing():$('exit').click()
 $('exit').onclick=()=>{
   if(!state)return

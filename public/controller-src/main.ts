@@ -11,7 +11,7 @@ import { face } from './medal'
 import { showPage } from './pages'
 import { button, colour, el, order, type View } from './model'
 import { category, locale, t } from './text'
-import { play, setAudioActive, silence, soundIsOn, toggleSound } from './sound'
+import { play, setAudioActive, setSoundPreference, silence, soundIsOn, toggleSound } from './sound'
 
 const app=document.getElementById('app')!
 let view:View
@@ -48,7 +48,11 @@ const phoneSound=el('button','foot phone-sound')
 phoneSound.type='button'
 phoneSound.setAttribute('role','switch')
 phoneSound.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M15.5 9a4 4 0 0 1 0 6m2.8-8.8a8 8 0 0 1 0 11.6"/><path class="sound-mute" d="m16 10 5 5m0-5-5 5"/></svg>'
-phoneSound.addEventListener('click',event=>{toggleSound(event);refreshSound()})
+phoneSound.addEventListener('click',event=>{
+  const before=soundIsOn()
+  toggleSound(event);refreshSound()
+  if(before!==soundIsOn())parent.postMessage({yahtzeeSound:location.hash.slice(1),enabled:soundIsOn()},location.origin)
+})
 
 function refreshSound(){
   const label=t('phoneSound')
@@ -61,6 +65,7 @@ const link=controller({
   view(v,me,language){receive(v as View,me?.id??'',language)},
   resume(){armed=true;setAudioActive(mode==='play');render(false)},
   suspend(){phoneMenu.suspend();revoke()},
+  soundPreference(enabled){setSoundPreference(enabled);refreshSound()},
 })
 
 /** The last score stays on this table until the TV opens the results. */

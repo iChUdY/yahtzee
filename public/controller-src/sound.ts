@@ -5,8 +5,7 @@ const buffers = new Map<Cue,AudioBuffer>()
 const playing = new Map<AudioBufferSourceNode,{key:Cue;gain:GainNode}>()
 let audio:AudioContext|undefined
 let bus:GainNode|undefined
-// The sandboxed controller cannot use the phone shell's storage. Retain the
-// choice within this frame only, including pause/resume, and default each new frame off.
+// The web shell owns the persisted preference and sends it after every attach.
 let selected=false
 let active=false
 let primed=false
@@ -40,6 +39,12 @@ export function setAudioActive(on:boolean){
   // An already unlocked context may remain running across a lease change.
   // Never create/resume one on a projection; interrupted browsers need a gesture.
   else if(!previous)primed=selected&&audio?.state==='running'
+}
+export function setSoundPreference(enabled:boolean){
+  if(selected===enabled)return
+  selected=enabled
+  if(!enabled)disarm()
+  else if(active&&audio?.state==='running')primed=true
 }
 export function toggleSound(event:Event){
   if(!event.isTrusted||!active||document.hidden)return
