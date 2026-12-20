@@ -126,13 +126,13 @@ export class TvLedger {
     const locked = stored >= 0;
     const good = !locked && possible > 0;
     if (focus) {
-      fillRounded(g, x - 34, y - 33, 68, 82, 8, argb(0xff3b2117));
-      strokeRounded(g, x - 34, y - 33, 68, 82, 8, 0xffffcf57, 3.8);
+      fillRounded(g, x - 34, y - 33, 68, 89, 8, argb(0xff3b2117));
+      strokeRounded(g, x - 34, y - 33, 68, 89, 8, 0xffffcf57, 3.8);
     }
     this.plate(g, x, y, index, good);
     if (locked) fillRounded(g, x - 26, y - 26, 52, 52, 8, argb(0xb5120c0d));
     const value = locked ? String(stored) : good || (focus && possible === 0) ? String(possible) : '–';
-    drawText(g, value, x, y + (good ? 48 : 45), good ? 24 : 20, locked ? 0xffffc447 : 0xfffff8e8, 65);
+    drawText(g, value, x, y + (good ? 50 : 48), good ? 22 : 19, locked ? 0xffffc447 : 0xfffff8e8, 65);
   }
 
   private plate(g: CanvasRenderingContext2D, x: number, y: number, index: number, good: boolean): void {
@@ -215,10 +215,26 @@ export class TvLedger {
 
     fillRounded(g, 12, 7, 87, 76, 6, vGrad(g, 7, 76, 0xff62686e, 0xff171819, 0xff080b0d));
     strokeRounded(g, 12, 7, 87, 76, 6, pause ? 0xffffd061 : 0xff969c9b, pause ? 4 : 1.4);
-    for (let i = 0; i < 2; i++) {
-      fillRounded(g, 38 + i * 22, 16, 13, 34, 2, vGrad(g, 16, 34, 0xfff9f7ef, 0xffa6a19b));
+    if (s.spectator) {
+      // Back/Leave arrow for spectator.
+      g.strokeStyle = argb(0xfff9f7ef);
+      g.lineWidth = 4.5;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.beginPath();
+      g.moveTo(68, 33);
+      g.lineTo(42, 33);
+      g.moveTo(52, 22);
+      g.lineTo(41, 33);
+      g.lineTo(52, 44);
+      g.stroke();
+      drawText(g, 'Odejít', 55, 73, 17, 0xffebecea, 80);
+    } else {
+      for (let i = 0; i < 2; i++) {
+        fillRounded(g, 38 + i * 22, 16, 13, 34, 2, vGrad(g, 16, 34, 0xfff9f7ef, 0xffa6a19b));
+      }
+      drawText(g, TV_COPY_CS.pause, 55, 73, 17, 0xffebecea, 80);
     }
-    drawText(g, TV_COPY_CS.pause, 55, 73, 17, 0xffebecea, 80);
 
     const n = Math.max(1, s.seats.length);
     const step = Math.min(235, (w - 128) / n);

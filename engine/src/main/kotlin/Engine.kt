@@ -38,7 +38,7 @@ class Game(players:Int, seed:String) {
         val s=JSONObject().put("rev",m.revision).put("active",m.active).put("round",m.round)
             .put("rolls",m.rolls).put("dice",JSONArray(m.dice)).put("mask",m.held).put("canRoll",m.canRoll)
             .put("canHold",m.canHold).put("points",options(m)).put("cards",JSONArray(cards))
-            .put("bonus",m.bonus).put("finished",m.finished)
+            .put("bonus",m.bonus).put("five",m.five).put("fives",stats.seats[m.active].fives).put("finished",m.finished)
         if(m.finished) {
             val rank=m.cards.map{c-> 1+m.cards.count{it.total>c.total}}
             val titles=Titles.assign(m.cards,stats.seats).map{JSONObject().put("id",it.title.id).put("ok",it.deserved).put("v",it.value)}

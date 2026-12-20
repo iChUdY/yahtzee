@@ -7,3 +7,5 @@ The rendered music uses original arrangements. Instrument takes where used come 
 The Yahtzee name identifies the game being ported. This repo is not the original iPad game or a grant of rights from the original publisher.
 
 The title emblems use graphics from Lucide; see [the Lucide license and notices](LICENSES/Lucide.txt).
+
+The six reaction stickers are generated artwork introduced in the web update. The three frost fanfares use rendered audio derived from the game's original production assets; neither original app assets nor reference recordings are included.

@@ -7,6 +7,8 @@ const clamp=(f:number)=>Math.max(0,Math.min(1,f))
 const ease=(f:number)=>1-(1-clamp(f))**3
 const PI=Math.PI
 const slots=[0,1,2,3,4]
+// The camera's tilt over the felt, the mean of the former per-die tilts.
+const TILT=.16
 
 export class Rack {
   readonly element=el('section','rack')
@@ -122,10 +124,11 @@ export class Rack {
       const cx=landingX+(w*.79-landingX)*(1-ease(p*1.67))+Math.sin(p*PI*3)*remainder*w*.07*(rand(3)-.5)
       const cy=landingY+(h*.83-landingY)*(1-ease(p*1.55))+h*.27*inFlight-hop*h*.28-h*.05*Math.sin(holdTime*PI)
       const size=height*(1+hop*.12)*(.62+.38*ease(p*4))
-      const pitch=.115+rand(4)*.085+remainder*PI*3.4
-      const yaw=-.16+rand(5)*.28+(i%2?1:-1)*remainder*PI*3.6
-      const angle=(rand(6)-.5)*(.96-lock*.32)+remainder*PI*(rand(7)*3-1.5)
-      renderCube(ctx,value,cx,cy,size,pitch,yaw,angle,hop,held)
+      // One camera over the felt: the dice tumble in flight, then lie flat, turned only about the felt's normal.
+      const pitch=remainder*PI*3.4
+      const yaw=(i%2?1:-1)*remainder*PI*3.6
+      const turn=(rand(6)-.5)*(.96-lock*.32)+remainder*PI*(rand(7)*3-1.5)
+      renderCube(ctx,value,cx,cy,size,{pitch,yaw,turn,tilt:TILT},hop,held)
     }
     if(moving)this.raf=requestAnimationFrame(this.redraw)
   }

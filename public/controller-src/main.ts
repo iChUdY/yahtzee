@@ -24,6 +24,7 @@ let pending=''
 let gripping=false
 let noticeTimer=0
 let prizeTimer=0
+let lastSalute:number|undefined
 let lastAward:number|undefined
 let waitingTimer=0
 let curtain=0
@@ -63,24 +64,27 @@ function refreshSound(){
 }
 const link=controller({
   view(v,me,language){receive(v as View,me?.id??'',language)},
-  resume(){armed=true;setAudioActive(mode==='play');render(false)},
+  resume(){armed=true;setAudioActive(audible());if(curtain)landed(true);render(false)},
   suspend(){phoneMenu.suspend();revoke()},
   soundPreference(enabled){setSoundPreference(enabled);refreshSound()},
 })
 
+/** The table and the end of match may sound; the menus stay quiet. */
+const audible=()=>armed&&(mode==='play'||mode==='results')
 /** The last score stays on this table until the TV opens the results. */
 function settling(next:View):View {
-  return {...view,t:'',seats:next.seats,award:next.award,fin:next.fin,roll:undefined,
+  return {...view,t:'',seats:next.seats,award:next.award,salute:undefined,fin:next.fin,roll:undefined,
     me:{...view.me,active:false,canRoll:false,canHold:false,eligible:Array(13).fill(null)}}
 }
 function receive(latest:View,id:string,language:string){
-  clearTimeout(curtain)
+  clearTimeout(curtain);curtain=0
   const previous=view
   const reset=lang!==language||who!==id
   if(reset){if(who!==id)revoke();lang=language;who=id;locale(lang)}
   if(!latest.s || !Array.isArray(latest.seats) || !latest.me){view=latest;revoke();return}
   const local=armed&&!cold&&!reset
-  const over=endView(latest), wait=over&&local&&mode==='play'?-latest.fin!.age:0
+  // The station renews the host's lease when the match ends, so this view may be the first one of the new lease.
+  const over=endView(latest), wait=over&&!reset&&mode==='play'&&previous?.s==='play'?-latest.fin!.age:0
   if(wait>0)curtain=window.setTimeout(()=>receive({...latest,fin:{...latest.fin!,age:0}},id,language),wait)
   view=wait>0?settling(latest):latest
   const next=over&&wait<=0?'results':view.s
@@ -90,7 +94,6 @@ function receive(latest:View,id:string,language:string){
     cancelWait()
   }
   if(mode!==next||reset){
-    const live=next==='results'&&local&&mode==='play'
     detail.close()
     hall.close()
     rack.stop()
@@ -104,16 +107,40 @@ function receive(latest:View,id:string,language:string){
       app.replaceChildren(form)
       updateButtons()
     }
-    setAudioActive(armed&&(mode==='play'||live))
+    setAudioActive(audible())
   }
-  if(view.award?.id!==lastAward){
-    lastAward=view.award?.id
-    if(view.award&&local&&mode==='play'&&(view.award.age??0)<220)celebrate(view.award)
+  const event=view.salute
+  if(view.roll)prize.hidden=true
+  if(event&&event.id!==lastSalute&&local&&mode==='play'&&!view.roll&&event.age<250){
+    const title=(event.count>1?event.count+'. ':'')+'YAHTZEE!'
+    showPrize(title,view.rollBonus?'+'+view.rollBonus+' bonus':'',event.tier,undefined,event.ms)
+    silence('frost1')
+    silence('frost2')
+    silence('frost3')
+    play(`frost${event.tier}`,.74)
+  }
+  if(event)lastSalute=event.id
+  if(local||!curtain)landed(local)
+  const online=(view as any).webOnline===true
+  chatFoot.hidden=!online
+  leaveFoot.hidden=!(online&&!view.admin)
+  if(online){
+    const sp=(view as any).webSpectators??0
+    const un=(view as any).webUnread??0
+    chatFoot.textContent=`Chat${un>0?` (${un})`:''} · 👁 ${sp}`
   }
   detail.refresh(view)
   hall.refresh(view)
   render(local)
   cold=false
+}
+
+/** A new score is honoured once; the last one of the match as long as the table shows it. */
+function landed(fresh:boolean){
+  const award=view.award
+  if(award?.id===lastAward)return
+  lastAward=award?.id
+  if(award&&fresh&&mode==='play'&&(curtain||(award.age??0)<220))celebrate(award)
 }
 
 const menuWrap=el('div','phone-menu-wrap')
@@ -177,7 +204,7 @@ function revoke(){
   cancelWait()
   clearTimeout(noticeTimer)
   clearTimeout(prizeTimer)
-  clearTimeout(curtain)
+  if(curtain){clearTimeout(curtain);curtain=0;lastAward=undefined}
   announcement.hidden=true;prize.hidden=true
   cup.abort()
   detail.close()
@@ -193,12 +220,27 @@ function announce(text:string){
   noticeTimer=window.setTimeout(()=>{announcement.hidden=true},2400)
 }
 function celebrate(event:NonNullable<View['award']>){
-  clearTimeout(prizeTimer)
   const name=view.seats[event.seat]?.n??''
-  prize.textContent=name+' · '+category(event.row)+'  +'+(event.pts+event.bonus)
+  const extra=(event.bonus?' +'+event.bonus+' bonus':'')+(event.upper?' +'+event.upper:'')
+  showPrize(category(event.row)+'  +'+event.pts,extra,0,name)
+  play('score')
+}
+function showPrize(title:string,extra:string,tier:number,name?:string,duration=1600){
+  clearTimeout(prizeTimer)
+  prize.replaceChildren(el('strong','',title))
+  if(name)prize.firstElementChild!.prepend(el('span','scorer',name),' · ')
+  if(extra)prize.append(el('b','',extra))
+  prize.classList.toggle('salute',tier>0)
+  prize.style.animationDuration=duration+'ms'
+  for(let i=0;i<tier*4;i++){
+    const bit=el('i')
+    bit.style.left=(i%2===0?i+1:98-i)+'%'
+    bit.style.animationDelay=(i%5)*65+'ms'
+    prize.append(bit)
+  }
   prize.hidden=false
-  prizeTimer=window.setTimeout(()=>{prize.hidden=true},1600)
-  play(event.bonus>0?'bonus':event.row===11&&event.pts===50?'yahtzee':'score')
+  prize.getAnimations({subtree:true}).forEach(a=>{a.currentTime=0})
+  prizeTimer=window.setTimeout(()=>{prize.hidden=true},duration)
 }
 function openCard(at?:number){
   if(view.seats.length && !detail.open)detail.inspect(at??(view.me.at>=0?view.me.at:Math.max(0,view.a)))
@@ -280,7 +322,9 @@ function hint(){
   const mine=view.me.at===view.a
   const actor=!mine||view.me.at<0
   let text=t('choose')
-  if(view.roll)text=t('rolling')
+  if(view.fin)text=t('final')
+  else if(view.roll)text=t('rolling')
+  else if(view.rollBonus)text=t('joker')+' · +'+view.rollBonus
   else if(!s.online)text=t('away')+' · '+s.n
   else if(actor)text=t(view.me.at<0?'youWatch':'wait')+' · '+s.n
   else if(gripping)text=t('shaken')
@@ -296,7 +340,7 @@ function updateButtons(){
   const ready=canPlay()
   cup.update(view.rolls,mayRoll(),view.shake)
   cup.button.hidden=!mine
-  const focus=mine?t('you'):s.n
+  const focus=mine&&!view.fin?t('you'):s.n
   round.textContent=t('round')+' '+Math.min(view.round,13)+' / 13'
   active.textContent=view.roll?t('rolling'):focus
   stampScore.textContent=t('upper')+': '+s.upper+' / 63'+(s.bonus>0?'  +'+s.bonus:'')
@@ -327,11 +371,19 @@ function updateButtons(){
   })
 }
 
-top.append(tabs,rack.element,prize)
+top.append(tabs,rack.element)
 shelf.append(...tiles)
 dock.append(el('div','info'),cup.button,plaque)
-dock.firstElementChild!.append(round,active,stampScore)
-footer.append(table,pause,phoneSound)
+dock.firstElementChild!.append(round,active,stampScore,prize)
+let chatHold=0, chatHeld=false
+const chatFoot=button('foot','Chat',()=>{if(chatHeld){chatHeld=false;return}link.sample({op:'webChat'})})
+chatFoot.onpointerdown=()=>{chatHeld=false;clearTimeout(chatHold);chatHold=window.setTimeout(()=>{chatHeld=true;link.sample({op:'webReactMenu'})},360)}
+chatFoot.onpointerup=chatFoot.onpointercancel=()=>clearTimeout(chatHold)
+chatFoot.oncontextmenu=e=>{e.preventDefault();chatHeld=true;clearTimeout(chatHold);link.sample({op:'webReactMenu'})}
+chatFoot.hidden=true
+const leaveFoot=button('foot','Odejít',()=>link.sample({op:'webLeave'}))
+leaveFoot.hidden=true
+footer.append(table,chatFoot,pause,leaveFoot,phoneSound)
 form.append(top,shelf,dock,tip,footer)
 announcement.setAttribute('role','alert')
 prize.setAttribute('role','status')

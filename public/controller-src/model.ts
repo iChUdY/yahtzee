@@ -29,7 +29,9 @@ export type View = {
   me:{at:number; active:boolean; canRoll:boolean; canHold:boolean; bonus:number; eligible:(number|null)[]}
   config?:{remote:boolean;bots:number;connected:number;cap:number;saved?:boolean;ready?:boolean;remoteRequired?:boolean;maxBots?:number}
   podium?:boolean; fin?:Fin; hall?:Hall
-  award?:{id:number;seat:number;row:number;pts:number;bonus:number;age?:number}
+  rollBonus?:number
+  salute?:{id:number;count:number;tier:1|2|3;age:number;ms:number}
+  award?:{id:number;seat:number;row:number;pts:number;bonus:number;upper?:number;age?:number}
   roll?:Roll; shake?:{q:number;id:number}; admin:boolean
 }
 export const order = [0,1,2,3,4,5,6,7,8,9,10,12,11]

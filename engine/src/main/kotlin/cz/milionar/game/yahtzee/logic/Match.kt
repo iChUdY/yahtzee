@@ -31,6 +31,7 @@ class Match private constructor(
     val options: List<Int> = Collections.unmodifiableList(
         preview?.points?.toList() ?: List(ScoreCard.SIZE) { ScoreCard.EMPTY }
     )
+    val five = preview?.five == true
     val bonus = preview?.bonus ?: 0
     val winners: List<Int> = if (!finished) emptyList() else {
         val top = cards.maxOf { it.total }

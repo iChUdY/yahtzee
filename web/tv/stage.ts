@@ -5,12 +5,16 @@ import { buildCupSprite, buildTraySprite, wellY } from './craft';
 import { TvDice, type TvPose } from './dice';
 import { LEDGER_ORDER, TV_COPY_CS, TvLedger, tvHint } from './ledger';
 import { TvMotion, type TvAward, type TvState } from './motion';
+import { TvSalute } from './salute';
 
 export interface TvBoardCallbacks {
   onRoll: () => void;
   onHold: (index: number) => void;
   onScore: (category: number) => void;
   onPause: () => void;
+  onToggleChat: () => void;
+  onOpenReactions: () => void;
+  onInspectSeat: (seatIndex: number) => void;
   onShake: (x: number, y: number, q: number) => void;
   onFocusSound: () => void;
 }
@@ -37,15 +41,18 @@ export class TvBoard {
   private readonly overlay: HTMLElement;
   private readonly ledgerOverlay: HTMLElement;
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly chatBtn: HTMLButtonElement;
   private readonly cupBtn: HTMLButtonElement;
   private readonly dieBtns: HTMLButtonElement[] = [];
   private readonly scoreBtns: HTMLButtonElement[] = [];
+  private readonly seatBtns: HTMLButtonElement[] = [];
 
   private readonly motion = new TvMotion();
   private readonly dice = new TvDice();
   private readonly ledger = new TvLedger();
+  private readonly salute = new TvSalute();
   private readonly poses: TvPose[] = Array.from({ length: 5 }, () => ({
-    x: 0, y: 0, size: 51, face: 0, pitch: 0, yaw: 0, turn: 0, lift: 0,
+    x: 0, y: 0, size: 51, face: 0, pitch: 0, yaw: 0, turn: 0, tilt: 0, lift: 0,
   }));
   private readonly distant = [0, 1, 2, 3, 4];
 
@@ -53,7 +60,7 @@ export class TvBoard {
   private view: View | null = null;
   private raf = 0;
   private frozenAt = 0;
-  private focus = 0;
+  private focus = -1;
   private destroyed = false;
   private ro: ResizeObserver;
   private readonly cb: TvBoardCallbacks;
@@ -71,6 +78,24 @@ export class TvBoard {
     this.overlay.className = 'tv-overlay';
 
     this.pauseBtn = this.makeHit('Pauza', () => this.cb.onPause(), 19);
+    let chatHold = 0, chatHeld = false;
+    this.chatBtn = this.makeHit('Chat u stolu', () => {
+      if (chatHeld) { chatHeld = false; return; }
+      this.cb.onToggleChat();
+    }, 20);
+    this.chatBtn.onpointerdown = () => {
+      chatHeld = false;
+      clearTimeout(chatHold);
+      chatHold = window.setTimeout(() => { chatHeld = true; this.cb.onOpenReactions(); }, 360);
+    };
+    this.chatBtn.onpointerup = this.chatBtn.onpointercancel = () => clearTimeout(chatHold);
+    this.chatBtn.oncontextmenu = (e) => {
+      e.preventDefault();
+      chatHeld = true;
+      clearTimeout(chatHold);
+      this.cb.onOpenReactions();
+    };
+    this.chatBtn.hidden = true;
     this.cupBtn = this.makeHit('Hodit kostky', () => this.cb.onRoll(), 0);
     this.cupBtn.className = 'tv-hit tv-hit-cup';
 
@@ -121,7 +146,13 @@ export class TvBoard {
       this.ledgerOverlay.append(b);
     }
 
-    this.overlay.append(this.pauseBtn, this.cupBtn, ...this.dieBtns, this.ledgerOverlay);
+    for (let i = 0; i < 4; i++) {
+      const b = this.makeHit(`Tabulka hráče ${i + 1}`, () => this.cb.onInspectSeat(i), -1);
+      b.hidden = true;
+      this.seatBtns.push(b);
+    }
+
+    this.overlay.append(this.pauseBtn, this.chatBtn, ...this.seatBtns, this.cupBtn, ...this.dieBtns, this.ledgerOverlay);
     this.root.append(this.canvas, this.overlay);
 
     this.ro = new ResizeObserver(() => this.schedule());
@@ -136,12 +167,25 @@ export class TvBoard {
     b.className = 'tv-hit';
     b.setAttribute('aria-label', label);
     b.onclick = () => {
-      if (!b.disabled) onClick();
+      if (!b.disabled) {
+        if (focusId >= 6 && focusId <= 18) {
+          this.focus = -1;
+          b.blur();
+        }
+        onClick();
+      }
     };
     b.onpointerenter = () => {
       if (!b.disabled && this.focus !== focusId) {
         this.focus = focusId;
         if (this.state) this.state.focus = focusId;
+        this.schedule();
+      }
+    };
+    b.onpointerleave = () => {
+      if (this.focus === focusId) {
+        this.focus = -1;
+        if (this.state) this.state.focus = -1;
         this.schedule();
       }
     };
@@ -156,7 +200,9 @@ export class TvBoard {
     return b;
   }
 
-  update(v: View, paused: boolean): void {
+  update(v: View, paused: boolean, meta?: { online?: boolean; spectator?: boolean; spectators?: number; unreadChat?: number }): void {
+    const turnChanged = this.view?.a !== v.a || (this.view && this.view.rolls > 0 && v.rolls === 0);
+    if (turnChanged || !v.me.active || v.roll) this.focus = -1;
     this.view = v;
     const now = performance.now();
     const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -197,10 +243,25 @@ export class TvBoard {
         ? {
             id: String(v.award.id),
             seat: v.award.seat,
-            category: v.award.cat,
+            category: v.award.row,
             points: v.award.pts,
-            bonus: !!v.award.bonus,
+            bonus: v.award.bonus ?? 0,
+            upper: v.award.upper ?? 0,
             elapsedMs: v.award.age ?? 0,
+          }
+        : null,
+      rollBonus: (v as any).rollBonus ?? v.me.bonus ?? 0,
+      online: !!meta?.online,
+      spectator: !!meta?.spectator,
+      spectators: meta?.spectators ?? 0,
+      unreadChat: meta?.unreadChat ?? 0,
+      salute: v.salute
+        ? {
+            id: v.salute.id,
+            count: v.salute.count,
+            tier: Math.min(3, v.salute.count),
+            duration: v.salute.ms,
+            began: now - v.salute.age,
           }
         : null,
     };
@@ -208,6 +269,8 @@ export class TvBoard {
     if (paused && !this.state?.paused) this.frozenAt = now;
     this.motion.accept(this.state, next, paused ? this.frozenAt : now, animate);
     this.state = next;
+    this.chatBtn.hidden = !next.online;
+    this.chatBtn.disabled = false;
     this.syncControls(v, paused);
     this.schedule();
   }
@@ -219,7 +282,18 @@ export class TvBoard {
   }
 
   private syncControls(v: View, paused: boolean): void {
-    this.pauseBtn.disabled = !v.admin || !!v.roll;
+    this.pauseBtn.disabled = this.state?.spectator ? false : !v.admin || !!v.roll;
+    for (let i = 0; i < 4; i++) {
+      const b = this.seatBtns[i];
+      const seat = v.seats[i];
+      if (seat) {
+        b.hidden = false;
+        b.disabled = false;
+        b.setAttribute('aria-label', `Tabulka hráče ${seat.n}: ${seat.total} bodů`);
+      } else {
+        b.hidden = true;
+      }
+    }
     this.pauseBtn.setAttribute('aria-label', paused ? 'Pokračovat' : 'Pauza');
     this.cupBtn.disabled = paused || !v.me.canRoll;
 
@@ -350,26 +424,63 @@ export class TvBoard {
     this.ledger.drawLedger(g, s, logical, 103, slide);
     this.ledger.drawHeader(g, s, logical, order, award);
 
-    // 5. Footer bar.
-    const footer = flashing ? `${TV_COPY_CS.categories[award!.category]}: ${award!.points}` : tvHint(s);
+    // 5. Footer bar with exact score increment (1.2.0+).
+    const inc = award
+      ? `+${award.points}${award.bonus > 0 ? ` + ${award.bonus}` : ''}${award.upper > 0 ? ` + ${award.upper}` : ''}`
+      : '';
+    const footer = flashing ? `${TV_COPY_CS.categories[award!.category]}: ${inc}` : tvHint(s);
     g.fillStyle = argb(0xea101b35);
     g.fillRect(0, 737, logical, 31);
     g.fillStyle = argb(0xffe2b457);
     g.fillRect(0, 737, logical, 2);
-    drawText(g, footer, logical * 0.5, 760, 18, 0xfff9f5ed, logical - 60);
+    drawText(g, footer, logical * 0.5, 760, 18, 0xfff9f5ed, logical - (s.online ? 360 : 60));
+    if (s.online) {
+      // Bottom-right Chat button + spectator counter.
+      const cx = logical - 168;
+      const chatFocus = s.focus === 20;
+      fillRounded(g, cx, 741, 96, 24, 6, argb(chatFocus ? 0xff3b2316 : 0xff1c2d4c));
+      strokeRounded(g, cx, 741, 96, 24, 6, chatFocus ? 0xffffdf98 : 0xffd5ab64, chatFocus ? 2 : 1.2);
+      // Mini speech bubble icon.
+      fillRounded(g, cx + 10, 747, 15, 11, 3, argb(0xfffff3df));
+      g.beginPath();
+      g.moveTo(cx + 14, 758);
+      g.lineTo(cx + 12, 762);
+      g.lineTo(cx + 18, 758);
+      g.closePath();
+      g.fillStyle = argb(0xfffff3df);
+      g.fill();
+      const label = (s.unreadChat ?? 0) > 0 ? `Chat (${Math.min(99, s.unreadChat!)})` : 'Chat';
+      drawText(g, label, cx + 58, 758, 15, (s.unreadChat ?? 0) > 0 ? 0xffffd86b : 0xfffff3df, 66, 0);
 
-    // 6. Score flash animation.
-    if (flashing) {
-      this.drawScoreFlash(g, award!, f, tx + scale * 282, ty + scale * 277, left + 159);
+      const ex = logical - 52;
+      g.strokeStyle = argb(0xffffdf98);
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.ellipse(ex, 753, 9, 5.2, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = argb(0xffffdf98);
+      g.beginPath();
+      g.arc(ex, 753, 2.4, 0, Math.PI * 2);
+      g.fill();
+      drawText(g, String(s.spectators ?? 0), logical - 24, 759, 17, 0xfffff3df, 36, 0);
     }
 
     g.restore();
+
+    // 6. Fullscreen Yahtzee salute celebration (1:1 TvSalute.kt).
+    const saluteAge = s.salute ? now - s.salute.began : Infinity;
+    const saluteActive = !s.paused && s.salute !== null && saluteAge >= 0 && saluteAge < s.salute.duration;
+    if (saluteActive) {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.salute.draw(g, cssW, cssH, s.salute!, s.rollBonus, saluteAge, reduced);
+    }
+
     g.restore();
 
     // 7. Position invisible hit-target buttons to exact rendered coordinates.
-    this.layoutHits(ox, oy, factor, left, tx, ty, scale, s, now, progress);
+    this.layoutHits(ox, oy, factor, logical, left, tx, ty, scale, s, now, progress);
 
-    if (!s.paused && this.motion.shouldRedraw(now, progress)) {
+    if (!s.paused && (saluteActive || this.motion.shouldRedraw(now, progress))) {
       this.schedule();
     }
   }
@@ -453,11 +564,31 @@ export class TvBoard {
   }
 
   private layoutHits(
-    ox: number, oy: number, factor: number,
+    ox: number, oy: number, factor: number, logical: number,
     left: number, tx: number, ty: number, scale: number,
     s: TvState, now: number, progress: number
   ): void {
     this.place(this.pauseBtn, ox + 12 * factor, oy + 7 * factor, 87 * factor, 76 * factor);
+    if (s.online) {
+      this.chatBtn.hidden = false;
+      this.place(this.chatBtn, ox + (logical - 170) * factor, oy + 738 * factor, 100 * factor, 30 * factor);
+    } else {
+      this.chatBtn.hidden = true;
+    }
+
+    const n = Math.max(1, s.seats.length);
+    const step = Math.min(235, (logical - 128) / n);
+    const slotW = step - 6;
+    for (let i = 0; i < 4; i++) {
+      const b = this.seatBtns[i];
+      if (i < s.seats.length) {
+        const sx = logical - 12 - (n - i) * step;
+        b.hidden = false;
+        this.place(b, ox + sx * factor, oy + 6 * factor, slotW * factor, 78 * factor);
+      } else {
+        b.hidden = true;
+      }
+    }
 
     const cx = ox + (tx + this.motion.cup.x(now, progress) * scale) * factor;
     const cy = oy + (ty + (this.motion.cup.y(now, progress) + 85) * scale) * factor;

@@ -1,10 +1,14 @@
 import {locale} from '../public/controller-src/text'
+import {Detail} from '../public/controller-src/detail'
 import type {View} from '../public/controller-src/model'
 import {TvBoard} from './tv/stage'
 import {LocalGame,isLocalMode} from './local-game'
 locale('cs')
-type State = {code:string;title:string;phase:'lobby'|'play'|'pause'|'results';mode:'solo'|'online'|'local';chat:{id:string;n:string;text:string}[];view:View}
-type Info = {account:{name:string;id:string}|null;rooms:{code:string;title:string;n:number;bots:number}[];hall:NonNullable<View['hall']>;profile:any}
+type RoomSummary = {code:string|null;title:string;phase:string;listed:boolean;locked:boolean;joined?:boolean;n:number;bots:number;spectators:number}
+type ChatMsg = {id:string;n:string;text:string;at?:number;sys?:boolean;spec?:boolean;guest?:number}
+type VoteState = {seatIndex:number;name:string;mode:'solo'|'multi';votes:Record<string,'bot'|'alt'>;leftMs:number}
+type State = {code:string;title:string;phase:'lobby'|'play'|'pause'|'results';mode:'solo'|'online'|'local';listed?:boolean;spectators?:number;spectator?:boolean;vote?:VoteState;chat:ChatMsg[];view:View}
+type Info = {account:{name:string;id:string}|null;rooms:RoomSummary[];lobbyChat?:ChatMsg[];hall:NonNullable<View['hall']>;profile:any}
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,text='',c=''){const e=document.createElement(tag);e.className=c;e.textContent=text;return e}
 function btn(text:string,doIt:()=>void,primary=false){const e=el('button',text,primary?'primary':'');e.type='button';e.onclick=()=>{fx('select');doIt()};return e}
@@ -13,12 +17,17 @@ function lab(title:string,control:HTMLElement){const e=el('label',title);e.appen
 function input(placeholder='', type='text'){const e=el('input');e.type=type;e.placeholder=placeholder;return e}
 const screen=$('screen'), stage=$('stage'), canvasMode=matchMedia('(min-width: 700px) and (min-height: 510px)')
 const guest=():Info=>({account:null,rooms:[],hall:{records:[],players:[]},profile:null})
-let info:Info=guest(), state:State|null=null, zone='', code='', ws:WebSocket|null=null, retry=0, generation=0, poll=0, local:LocalGame|null=null
+let info:Info=guest(), state:State|null=null, zone='', code='', ws:WebSocket|null=null, lobbyWs:WebSocket|null=null, retry=0, generation=0, poll=0, local:LocalGame|null=null
 if('serviceWorker' in navigator)void navigator.serviceWorker.register('./worker.js').catch(()=>{})
 let port:MessagePort|null=null, frame:HTMLIFrameElement|null=null, tvBoard:TvBoard|null=null, nonce='', interaction='', toastTimer=0, busy=false, chatRender='', invite=''
-let currentRoll=0,lastFX=0,fxTimers:number[]=[], sound=localStorage.getItem('yahtzee-sound')!=='off', soundPath='', finaleTimer=0, resultTimer=0, finaleId='', finaleDue=0, lastRattle=0
+let currentRoll=0,lastFX=0,lastSalute=0,unreadChat=0,chatOpenedAt=0,seenChatIds=new Set<string>(),fxTimers:number[]=[], sound=localStorage.getItem('yahtzee-sound')!=='off', soundPath='', finaleTimer=0, resultTimer=0, finaleId='', finaleDue=0, lastRattle=0
 const music=new Audio(); music.preload='none';music.loop=true;music.volume=.39
-const messages:Record<string,string>={login:'Přihlašovací jméno nebo heslo nesouhlasí.',credentials:'Jméno má mít 3–30 znaků bez mezer a heslo aspoň 10 znaků.',taken:'Toto přihlašovací jméno už někdo používá.',name:'Zadej přezdívku o alespoň dvou znacích.',slow:'Příliš mnoho akcí. Zkus to za chvíli.',room:'Tento stůl se nepodařilo najít.',full:'Stůl je plný nebo už rozehraný.',players:'K zahájení potřebuješ aspoň dva hráče včetně počítače.',account:'Pro online hru se přihlas.',names:'Každý u stolu potřebuje jiné jméno.',stale:'Stůl se mezitím změnil. Zkus akci znovu.',move:'Teď tento tah nejde provést.',offline:'Online stoly potřebují připojení. Proti počítači i na střídačku můžeš hrát offline.'}
+const messages:Record<string,string>={login:'Přihlašovací jméno nebo heslo nesouhlasí.',credentials:'Jméno má mít 3–30 znaků bez mezer a heslo aspoň 10 znaků.',taken:'Toto přihlašovací jméno už někdo používá.',name:'Zadej přezdívku o alespoň dvou znacích.',slow:'Příliš mnoho akcí. Zkus to za chvíli.',room:'Tento stůl se nepodařilo najít.',full:'Stůl je plný nebo už rozehraný.',locked:'Tento soukromý stůl je zamčený.',players:'K zahájení potřebuješ aspoň dva hráče včetně počítače.',account:'Pro online hru se přihlas.',names:'Každý u stolu potřebuje jiné jméno.',stale:'Stůl se mezitím změnil. Zkus akci znovu.',move:'Teď tento tah nejde provést.',offline:'Online stoly potřebují připojení. Proti počítači i na střídačku můžeš hrát offline.'}
+function guestNick(){
+  let n=localStorage.getItem('yahtzee-guest-nick')
+  if(!n){n='Host '+String(Math.floor(10+Math.random()*89));localStorage.setItem('yahtzee-guest-nick',n)}
+  return n
+}
 function note(code:string){clearTimeout(toastTimer);const n=$('notice');n.textContent=messages[code]||code;n.hidden=false;toastTimer=window.setTimeout(()=>n.hidden=true,3200)}
 async function api<T=any>(path:string,body?:object):Promise<T>{
   let r:Response
@@ -67,15 +76,120 @@ function chooseSound(enabled:boolean){
   if(!sound)clearFX()
   soundTrack();shareSound()
 }
+function setThemeColor(hex:string){
+  let m=document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if(!m){m=document.createElement('meta');m.name='theme-color';document.head.append(m)}
+  if(m.content!==hex)m.content=hex
+  document.documentElement.style.backgroundColor=hex
+  document.body.style.backgroundColor=hex
+}
 function top(){
-  $('identity').textContent=info?.account?.name||'Host'
-  $('crumb').textContent=state?state.code:'Zimní stůl'
-  $('conversation').hidden=state?.mode!=='online'
-  $('exit').hidden=!state
+  $('identity').textContent=info?.account?.name||guestNick()
+  $('crumb').textContent=state?(state.code+(state.spectators?` · Diváci: ${state.spectators}`:'')+(state.spectator?' · Divák':'')):'Zimní stůl'
   const playing=!!state&&(state.phase==='play'||state.phase==='pause'||state.phase==='results')
+  $('conversation').hidden=true
+  $('exit').hidden=!state||state.phase==='lobby'
   stage.classList.toggle('in-room',!!state)
   stage.classList.toggle('fullscreen-game',playing)
+  document.documentElement.classList.toggle('lock-scroll',playing)
+  const theme=!state||state.phase==='lobby'?'#230f13':state.phase==='results'?'#0a0a16':canvasMode.matches?'#0b284e':'#7c020b'
+  setThemeColor(theme)
+  if(!playing||state?.mode!=='online')$('chat').hidden=true
 }
+let toastBox:HTMLElement|null=null
+function fmtTime(at?:number){
+  if(!at)return ''
+  return new Date(at).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'})
+}
+function showChatComment(m:ChatMsg){
+  if(!toastBox){toastBox=el('div','','chat-toasts');stage.append(toastBox)}
+  const item=el('div','',m.sys?'chat-toast chat-toast-sys':'chat-toast')
+  if(m.sys){
+    item.append(el('span',m.text,'chat-toast-body'))
+    if(m.at)item.append(el('span',fmtTime(m.at),'chat-time'))
+  }else{
+    const head=el('div','','chat-toast-head')
+    head.append(el('strong',m.n))
+    if(m.spec)head.append(el('span','Divák','badge-spec'))
+    if(m.at)head.append(el('span',fmtTime(m.at),'chat-time'))
+    item.append(head,el('p',m.text,'chat-toast-body'))
+  }
+  toastBox.append(item)
+  while(toastBox.children.length>3)toastBox.firstElementChild?.remove()
+  window.setTimeout(()=>item.classList.add('fade'),4800)
+  window.setTimeout(()=>item.remove(),5400)
+}
+const REACTIONS=[
+  {kind:'fire',label:'Hustý hod!',sfx:'score'},
+  {kind:'luck',label:'Štěstí jak blázen!',sfx:'fanfare'},
+  {kind:'ice',label:'Au, smůla!',sfx:'reject'},
+  {kind:'laugh',label:'Haha!',sfx:'select'},
+  {kind:'clap',label:'Tleskám!',sfx:'tally'},
+  {kind:'tension',label:'Napětí!',sfx:'cup_rattle'},
+] as const
+let reactPicker:HTMLElement|null=null, reactOpenedAt=0, reactStage:HTMLElement|null=null
+function closeReactionPicker(){reactPicker?.remove();reactPicker=null}
+function openReactionPicker(){
+  if(!state||state.mode!=='online')return
+  if(reactPicker){closeReactionPicker();return}
+  reactOpenedAt=performance.now()
+  const bar=el('div','','react-picker')
+  bar.setAttribute('role','menu')
+  for(const r of REACTIONS){
+    const b=el('button','','react-pick-btn')
+    b.type='button'
+    const img=document.createElement('img')
+    img.src=`assets/art/reactions/${r.kind}.webp`
+    img.alt=r.label
+    b.append(img,el('span',r.label))
+    b.onclick=()=>{
+      closeReactionPicker()
+      void action('react',undefined,{kind:r.kind,nick:guestNick()}).catch(e=>note(e.message))
+    }
+    bar.append(b)
+  }
+  reactPicker=bar
+  stage.append(bar)
+}
+function showReactionSticker(d:{kind:string;n:string;spec?:boolean}){
+  const def=REACTIONS.find(x=>x.kind===d.kind)
+  if(!def)return
+  fx(def.sfx)
+  if(!reactStage){reactStage=el('div','','react-stage');stage.append(reactStage)}
+  const card=el('div','','react-card')
+  const img=document.createElement('img')
+  img.src=`assets/art/reactions/${def.kind}.webp`
+  img.alt=def.label
+  img.className='react-art'
+  const meta=el('div','','react-meta')
+  meta.append(el('strong',def.label,'react-title'),el('span',d.n+(d.spec?' · Divák':''),'react-who'))
+  card.append(img,meta)
+  reactStage.append(card)
+  while(reactStage.children.length>3)reactStage.firstElementChild?.remove()
+  window.setTimeout(()=>card.classList.add('out'),3600)
+  window.setTimeout(()=>card.remove(),4200)
+}
+function toggleChatOverlay(){
+  const c=$('chat')
+  c.hidden=!c.hidden
+  if(!c.hidden){
+    chatOpenedAt=performance.now()
+    unreadChat=0
+    $('messages').scrollTop=$('messages').scrollHeight
+    $('chat-text').focus()
+    if(state&&tvBoard)tvBoard.update(state.view,state.phase==='pause',{online:state.mode==='online',spectator:state.spectator,spectators:state.spectators,unreadChat})
+    push()
+  }
+}
+function leaveToOnlineLobby(){
+  generation++;clearTimeout(retry);clearInterval(poll);clearTimeout(resultTimer);clearTimeout(finaleTimer)
+  closeLobbyWs()
+  if(ws){ws.onclose=null;ws.close();ws=null}
+  state=null;code='';zone='';currentRoll=0;lastFX=0;lastSalute=0;unreadChat=0;seenChatIds.clear();toastBox?.replaceChildren();clearFX();removeFrame();removeBoard();$('chat').hidden=true
+  document.querySelectorAll('dialog.tv-pause-dialog').forEach(d=>d.remove())
+  history.replaceState(null,'',location.pathname);top();soundTrack();void online()
+}
+function closeLobbyWs(){if(lobbyWs){lobbyWs.onclose=null;lobbyWs.close();lobbyWs=null}}
 function removeFrame(){
   port?.postMessage({type:'dispose'});port?.close();port=null
   frame?.remove();frame=null;nonce='';interaction=''
@@ -85,9 +199,10 @@ function removeBoard(){
 }
 function localHome(){
   generation++;clearTimeout(retry);clearInterval(poll);clearTimeout(resultTimer);clearTimeout(finaleTimer)
+  closeLobbyWs()
   if(ws){ws.onclose=null;ws.close();ws=null}
   local?.close();local=null
-  state=null;code='';zone='';currentRoll=0;lastFX=0;clearFX();removeFrame();removeBoard();$('chat').hidden=true
+  state=null;code='';zone='';currentRoll=0;lastFX=0;lastSalute=0;clearFX();removeFrame();removeBoard();$('chat').hidden=true
   document.querySelectorAll('dialog.tv-pause-dialog,dialog.handoff').forEach(d=>d.remove())
   history.replaceState(null,'',location.pathname);top();soundTrack();landing();void refreshHome()
 }
@@ -96,18 +211,45 @@ function editResult(r:State){
   if(r.view.s==='pause')r.view.phoneMenu=undefined
   return r
 }
+function renderChatInto(list:HTMLElement,msgs:ChatMsg[]){
+  const stick=list.scrollHeight-list.scrollTop-list.clientHeight<50
+  list.replaceChildren(...msgs.map(m=>{
+    const li=el('li','',m.sys?'chat-sys':'')
+    if(m.at)li.append(el('span',fmtTime(m.at),'chat-time'))
+    if(!m.sys){
+      li.append(el('strong',m.n))
+      if(m.spec)li.append(el('span','Divák','badge-spec'))
+    }
+    li.append(document.createTextNode(m.text))
+    return li
+  }))
+  if(stick)list.scrollTop=list.scrollHeight
+}
 function renderChat(){
   if(!state)return
-  const list=$('messages'), tail=state.chat.at(-1)?.id||''
-  if(tail===chatRender)return
+  const playing=state.phase==='play'||state.phase==='pause'||state.phase==='results'
+  const chatClosed=$('chat').hidden
+  if(seenChatIds.size===0&&state.chat.length>0){
+    for(const m of state.chat)seenChatIds.add(m.id)
+  }else{
+    for(const m of state.chat){
+      if(!seenChatIds.has(m.id)){
+        seenChatIds.add(m.id)
+        if(playing&&chatClosed){if(!m.sys)unreadChat++;showChatComment(m)}
+      }
+    }
+  }
+  const tail=state.chat.at(-1)?.id||''
+  if(tail===chatRender&&!screen.querySelector('.room-chat-messages:empty'))return
   chatRender=tail
-  const stick=list.scrollHeight-list.scrollTop-list.clientHeight<50
-  list.replaceChildren(...state.chat.map(m=>{const li=el('li');li.append(el('strong',m.n),document.createTextNode(m.text));return li}))
-  if(stick)list.scrollTop=list.scrollHeight
+  renderChatInto($('messages'),state.chat)
+  const inline=screen.querySelector<HTMLElement>('.room-chat-messages')
+  if(inline)renderChatInto(inline,state.chat)
 }
 function receive(r:State){
   if(r.code!==code)return
   const old=state?.phase, priorSeat=state?.view.a
+  if(old==='lobby'&&r.phase==='play'){currentRoll=0;lastFX=0;lastSalute=0}
   state=editResult(r);top();renderChat();soundTrack()
   if(r.phase==='play'&&r.view.roll&&currentRoll!==r.view.roll.id){
     currentRoll=r.view.roll.id;clearFX()
@@ -115,9 +257,12 @@ function receive(r:State){
   }
   if(r.view.award&&r.view.award.id!==lastFX&&r.view.award.age!<250){
     lastFX=r.view.award.id
-    fx(r.view.award.row===11&&r.view.award.pts>=50?'yahtzee':r.view.award.bonus?'bonus':'score')
+    fx('score')
   }
-  if(old==='lobby'&&r.phase==='play'){currentRoll=0;lastFX=0}
+  if(r.view.salute&&r.view.salute.id!==lastSalute&&r.view.salute.age<400){
+    lastSalute=r.view.salute.id
+    fx('frost'+Math.min(3,Math.max(1,r.view.salute.count)))
+  }
   if(!local&&old!=='results'&&r.phase==='results')void api<Info>('hello').then(d=>{info=d;if(state?.code===r.code&&state.phase==='results'){state.view.hall=d.hall;push()}}).catch(()=>{})
   clearTimeout(resultTimer)
   const wait=r.view.fin&&r.phase==='results'?-r.view.fin.age:0
@@ -125,11 +270,44 @@ function receive(r:State){
     resultTimer=window.setTimeout(()=>{if(state===r&&r.view.fin){r.view.fin.age=0;renderRoom()}},wait)
   } else renderRoom()
   if(r.mode==='local'&&old==='play'&&r.phase==='play'&&priorSeat!==undefined&&priorSeat>=0&&priorSeat!==r.view.a&&!r.view.roll&&r.view.rolls===0)handoff(r.view.seats[r.view.a]?.n)
+  syncVoteDialog()
+}
+function syncVoteDialog(){
+  const v=state?.vote
+  const existing=document.querySelector<HTMLDialogElement>('dialog.tv-vote-dialog')
+  if(!v||!state||state.spectator||state.view.me.at===v.seatIndex){existing?.remove();return}
+  const secs=Math.max(1,Math.ceil(v.leftMs/1000))
+  const myId=info?.account?.id||''
+  const voted=myId?v.votes[myId]:undefined
+  const d=existing||el('dialog','','tv-vote-dialog')
+  const p=el('section','','panel tv-pause-panel')
+  p.append(
+    el('h2',`${v.name} odešel ze stolu`),
+    el('p',v.mode==='solo'?`Chceš partii dohrát proti počítači, nebo stůl ukončit? (${secs} s)`:`Jak má partie pokračovat? Při remíze nebo po uplynutí času dohraje bot. (${secs} s)`,'muted'),
+    btn(v.mode==='solo'?'Dohrát s botem':'Dohraje bot',ask('vote',0),!voted||voted==='bot'),
+    btn(v.mode==='solo'?'Ukončit stůl':'Vyřadit hráče',ask('vote',1),voted==='alt')
+  )
+  d.replaceChildren(p)
+  if(!existing){document.body.append(d);d.showModal()}
 }
 function handoff(name?:string){
   if(!name||document.querySelector('.handoff'))return
   const d=el('dialog','','handoff');d.append(panel(el('h2','Předat zařízení'),el('p','Teď hraje '+name+'.','muted'),btn('Pokračovat',()=>d.close(),true)))
   d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal()
+}
+const seatDetail=new Detail(()=>state!.view,()=>void 0,()=>void 0)
+function confirmCancelRoom(){
+  const d=el('dialog','','tv-pause-dialog')
+  const p=el('section','','panel tv-pause-panel')
+  p.append(
+    el('h2','Zrušit stůl?'),
+    el('p','Stůl se okamžitě ukončí pro všechny hráče i diváky.','muted'),
+    btn('Ano, zrušit stůl',protect(async()=>{await action('cancelRoom');d.close();leaveToOnlineLobby()}),true),
+    btn('Zpět',()=>d.close())
+  )
+  d.append(p)
+  d.addEventListener('close',()=>d.remove(),{once:true})
+  document.body.append(d);d.showModal()
 }
 function openPauseDialog(){
   if(!state||document.querySelector('dialog.tv-pause-dialog'))return
@@ -144,18 +322,29 @@ function openPauseDialog(){
     btn('Pokračovat',()=>{d.close();if(state?.phase==='pause')void action('resume')},true),
     soundBtn,
   ]
-  if(r.mode==='online')items.push(btn('Chat u stolu',()=>{d.close();$('chat').hidden=false;$('messages').scrollTop=$('messages').scrollHeight;$('chat-text').focus()}))
-  items.push(btn(r.mode==='online'?'Odejít ze stolu':'Uložit a odejít',()=>{d.close();localHome()}))
-  if(r.mode!=='online'&&r.phase!=='results')items.push(btn('Odejít bez uložení',protect(async()=>{await action('discard');if(d.open)d.close();if(state)localHome()})))
+  if(r.mode==='online'){
+    items.push(btn('Chat u stolu',()=>{d.close();toggleChatOverlay()}))
+    items.push(btn('Odejít ze stolu',protect(async()=>{d.close();if(r.phase==='play'&&!r.spectator)await action('leavePlay');leaveToOnlineLobby()})))
+    if(r.view.admin)items.push(btn('Zrušit stůl',()=>{d.close();confirmCancelRoom()}))
+  }else{
+    items.push(btn('Uložit a odejít',()=>{d.close();localHome()}))
+    if(r.phase!=='results')items.push(btn('Odejít bez uložení',protect(async()=>{await action('discard');if(d.open)d.close();if(state)localHome()})))
+  }
   const p=el('section','','panel tv-pause-panel');p.append(...items)
   d.append(p)
   d.addEventListener('close',()=>d.remove(),{once:true})
   document.body.append(d);d.showModal()
 }
 function connect(key:string,stamp:number){
-  const u=new URL('ws',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';u.searchParams.set('code',key)
+  const u=new URL('ws',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';u.searchParams.set('code',key);u.searchParams.set('nick',guestNick())
   const w=new WebSocket(u);ws=w
-  w.onmessage=e=>{if(stamp!==generation)return;const d=JSON.parse(e.data);if(d.type==='state')receive(d);if(d.type==='shake'&&d.t===state?.view.t)tvBoard?.preview(d.q,d.x,d.y)}
+  w.onmessage=e=>{
+    if(stamp!==generation)return;const d=JSON.parse(e.data)
+    if(d.type==='closed'){note(d.reason==='cancelled'?'Hostitel zrušil stůl.':'Stůl byl ukončen.');leaveToOnlineLobby();return}
+    if(d.type==='react'){showReactionSticker(d);return}
+    if(d.type==='state')receive(d)
+    if(d.type==='shake'&&d.t===state?.view.t)tvBoard?.preview(d.q,d.x,d.y)
+  }
   w.onclose=()=>{if(stamp===generation)retry=window.setTimeout(()=>{void stateCheck(key,stamp);connect(key,stamp)},950)}
   w.onerror=()=>w.close()
 }
@@ -167,7 +356,7 @@ async function openRoom(key:string){
   clearTimeout(retry);clearInterval(poll)
   if(ws){ws.onclose=null;ws.close();ws=null}
   local?.close();local=null
-  state=null;code=key;zone='';chatRender='';$('messages').replaceChildren();currentRoll=0;lastFX=0;removeFrame();removeBoard()
+  state=null;code=key;zone='';chatRender='';unreadChat=0;seenChatIds.clear();toastBox?.replaceChildren();$('messages').replaceChildren();currentRoll=0;lastFX=0;lastSalute=0;removeFrame();removeBoard()
   const r=await api<State>('state?code='+encodeURIComponent(key));if(generation!==stamp)return
   history.replaceState(null,'','?stul='+encodeURIComponent(key))
   receive(r);connect(key,stamp)
@@ -177,7 +366,7 @@ function useLocal(next:LocalGame){
   generation++;clearTimeout(retry);clearInterval(poll)
   if(ws){ws.onclose=null;ws.close();ws=null}
   local?.close();local=next
-  state=null;code=next.code;zone='';currentRoll=0;lastFX=0;clearFX();removeFrame();removeBoard()
+  state=null;code=next.code;zone='';currentRoll=0;lastFX=0;lastSalute=0;clearFX();removeFrame();removeBoard()
   history.replaceState(null,'','?mistni='+next.code)
   next.start()
 }
@@ -191,14 +380,14 @@ async function action(op:string,at?:number, extra:object={}){
 }
 const ask=(op:string,at?:number)=>protect(()=>action(op,at))
 function landing(){
-  zone='home';top();removeFrame();removeBoard();soundTrack()
+  zone='home';closeLobbyWs();top();removeFrame();removeBoard();soundTrack()
   const list=el('div','','menu-rows')
   list.append(
     btn('Hrát proti počítači',single,true),
     btn('Hrát na střídačku',passPlay),
-    btn(info.account?'Online stoly':'Přihlásit se',info.account?online:()=>auth(false))
+    btn('Online stoly',protect(online))
   )
-  if(!info.account)list.append(btn('Vytvořit účet',()=>auth(true)))
+  if(!info.account)list.append(btn('Přihlásit se',()=>auth(false)),btn('Vytvořit účet',()=>auth(true)))
   else list.append(btn('Moje statistiky',accountStats),btn('Odhlásit se',protect(async()=>{await api('logout',{});await refreshHome()})))
   screen.replaceChildren(hero('Zimní stůl','Yahtzee',list,'Pět kostek, třináct kombinací a vždycky ještě jeden dobrý hod.'))
 }
@@ -241,18 +430,109 @@ function auth(register:boolean){
   f.onsubmit=e=>{e.preventDefault();submit.disabled=true;void(async()=>{try{await api(register?'register':'login',{login:login.value,password:password.value,name:name.value});info=await api('hello');if(invite)await join(invite);else await online()}catch(e:any){note(e.message)}finally{submit.disabled=false}})()}
   screen.replaceChildren(hero('Hráčský profil','Yahtzee',panel(el('h2',register?'Vytvořit účet':'Přihlášení'),f,block(btn(register?'Mám účet':'Nový účet',()=>auth(!register)),btn('Hrát jako host',single),btn('Zpět',landing)))))
 }
-async function join(key:string){const r=await api('join',{code:key});invite='';await openRoom(r.code)}
+async function join(key:string,watch=false){const r=await api('join',{code:key,watch});invite='';closeLobbyWs();await openRoom(r.code)}
+function openCreateTableModal(){
+  if(!info.account){auth(false);return}
+  const d=el('dialog','','tv-pause-dialog')
+  const n=input('Název stolu');n.maxLength=32
+  const listed=el('input');listed.type='checkbox';listed.checked=true
+  const jl=lab('Veřejný stůl (viditelný a otevřený i pro diváky)',listed);jl.className='checkbox'
+  const createBtn=btn('Vytvořit stůl',protect(async()=>{
+    const x=await api('create',{mode:'online',title:n.value,listed:listed.checked})
+    d.close();closeLobbyWs();await openRoom(x.code)
+  }),true)
+  const p=el('section','','panel tv-create-panel')
+  p.append(el('h2','Nový online stůl'),lab('Název stolu',n),jl,block(createBtn,btn('Zrušit',()=>d.close())))
+  d.append(p)
+  d.onclick=e=>{if(e.target===d)d.close()}
+  d.addEventListener('close',()=>d.remove(),{once:true})
+  document.body.append(d);d.showModal();n.focus()
+}
 async function online(){
+  zone='online';closeLobbyWs()
   info=await api('hello')
-  const rows=el('ul','','rooms')
-  const n=input('Název stolu'), listed=el('input');listed.type='checkbox';listed.checked=true;n.maxLength=32
+  const roomsList=el('ul','','rooms live-rooms')
+  const chatList=el('ol','','lobby-messages')
+  const renderRooms=(rooms:RoomSummary[])=>{
+    if(!rooms.length){roomsList.replaceChildren(el('li','Zatím tu není žádný otevřený stůl. Založ první!','muted'));return}
+    roomsList.replaceChildren(...rooms.map(x=>{
+      const li=el('li')
+      const meta=el('div','','room-meta')
+      const phaseLabel=x.phase==='lobby'?'Čekárna':x.phase==='results'?'Výsledky':'Hraje se'
+      meta.append(el('strong',x.title),el('span',`${x.n}/4 · ${phaseLabel}${x.spectators?` · Diváci: ${x.spectators}`:''}`,'muted'))
+      let actBtn:HTMLElement
+      const roomCode=x.code
+      if(x.joined&&roomCode){
+        actBtn=btn('Vrátit se ke hře',protect(()=>join(roomCode,false)),true)
+      }else if(x.locked||!roomCode){
+        actBtn=el('span','Zamčeno','badge-locked')
+      }else if(x.phase==='lobby'&&x.n+x.bots<4){
+        actBtn=btn('Připojit',()=>{if(!info.account){invite=roomCode;auth(false);return}void join(roomCode,false).catch(e=>note(e.message))},true)
+      }else{
+        actBtn=btn('Sledovat',protect(()=>join(roomCode,true)))
+      }
+      li.append(meta,actBtn)
+      return li
+    }))
+  }
+  const renderLobbyChat=(msgs:ChatMsg[])=>{
+    const stick=chatList.scrollHeight-chatList.scrollTop-chatList.clientHeight<50
+    chatList.replaceChildren(...msgs.map(m=>{
+      const li=el('li')
+      if(m.at)li.append(el('span',fmtTime(m.at),'chat-time'))
+      li.append(el('strong',m.n))
+      if(m.guest)li.append(el('span','Host','badge-spec'))
+      li.append(document.createTextNode(m.text))
+      return li
+    }))
+    if(stick)chatList.scrollTop=chatList.scrollHeight
+  }
+  renderRooms(info.rooms||[])
+  renderLobbyChat(info.lobbyChat||[])
+
   const c=input('Kód stolu');c.autocapitalize='characters';c.maxLength=6
-  const creator=block(btn('Nový stůl',protect(async()=>{const x=await api('create',{mode:'online',title:n.value,listed:listed.checked});await openRoom(x.code)}),true))
-  const jl=lab('Zobrazit ve veřejném seznamu',listed);jl.className='checkbox'
-  for(const x of info.rooms){const li=el('li');li.append(el('span',x.title+' · '+x.n+'/4'),btn('Připojit',protect(()=>join(x.code))));rows.append(li)}
-  const f=el('form');f.onsubmit=e=>{e.preventDefault();void join(c.value).catch(x=>note(x.message))}
-  f.append(lab('Kód od kamaráda',c));const s=el('button','Připojit se');f.append(s)
-  screen.replaceChildren(hero('Multiplayer','Online stoly',panel(lab('Název stolu',n),jl,creator,el('h2','Připojit se'),f,el('h3','Veřejné stoly'),rows,block(btn('Obnovit seznam',protect(online)),btn('Zpět',landing)))))
+  const codeForm=el('form','','code-join')
+  codeForm.onsubmit=e=>{e.preventDefault();if(!c.value.trim())return;void join(c.value,false).catch(x=>note(x.message))}
+  codeForm.append(c,el('button','Připojit kódem'))
+
+  const topActs=el('div','','lobby-bar')
+  topActs.append(btn('+ Nový stůl',openCreateTableModal,true))
+  if(!info.account)topActs.append(btn('Přihlásit se',()=>auth(false)))
+  topActs.append(btn('Zpět',landing))
+
+  const leftCol=el('section','','panel lobby-col')
+  leftCol.append(el('h2','Online stoly'),topActs,codeForm,roomsList)
+
+  const rightCol=el('section','','panel lobby-chat-col')
+  const chatForm=el('form','','lobby-chat-form')
+  const msgInput=input('Napiš do hlavního chatu…');msgInput.maxLength=280;msgInput.required=true
+  let nickInput:HTMLInputElement|null=null
+  if(!info.account){
+    nickInput=input('Tvoje přezdívka');nickInput.maxLength=22;nickInput.value=guestNick()
+    nickInput.onchange=()=>{if(nickInput!.value.trim())localStorage.setItem('yahtzee-guest-nick',nickInput!.value.trim())}
+    rightCol.append(el('h2','Hlavní chat'),lab('Přezdívka hosta',nickInput))
+  }else{
+    rightCol.append(el('h2','Hlavní chat'))
+  }
+  chatForm.append(msgInput,el('button','Poslat','primary'))
+  chatForm.onsubmit=e=>{
+    e.preventDefault();const val=msgInput.value
+    void api('lobby-chat',{text:val,nick:nickInput?.value||guestNick()}).then(()=>{if(msgInput.value===val)msgInput.value=''}).catch(x=>note(x.message))
+  }
+  rightCol.append(chatList,chatForm)
+
+  const grid=el('div','','lobby-grid')
+  grid.append(leftCol,rightCol)
+  screen.replaceChildren(hero('Multiplayer · Živě','Online lobby',grid))
+
+  const u=new URL('ws',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';u.searchParams.set('lobby','1')
+  const w=new WebSocket(u);lobbyWs=w
+  w.onmessage=e=>{
+    if(zone!=='online')return
+    const d=JSON.parse(e.data)
+    if(d.type==='lobby'){renderRooms(d.rooms||[]);renderLobbyChat(d.chat||[])}
+  }
+  w.onclose=()=>{if(zone==='online'&&lobbyWs===w)window.setTimeout(()=>{if(zone==='online')void online()},1500)}
 }
 function accountStats(){
   const p=info.profile,list=el('ul','','history')
@@ -265,21 +545,45 @@ function lobby(){
   if(!state)return
   const {code,title,view:v}=state
   let old=screen.querySelector<HTMLElement>('.lobby-room')
-  if(!old){screen.replaceChildren(hero('Čekárna · 1–4 hráči',title,panel()));old=screen.querySelector('.panel')!;old.classList.add('lobby-room')}
-  const key=JSON.stringify([v.config,v.admin,v.seats.map(s=>[s.n,s.online])])
+  if(!old){
+    const left=el('section','','panel lobby-col lobby-room')
+    const right=el('section','','panel lobby-chat-col')
+    const chatList=el('ol','','lobby-messages room-chat-messages')
+    const chatForm=el('form','','lobby-chat-form')
+    const msgInput=input('Napiš spoluhráčům…');msgInput.maxLength=280;msgInput.required=true
+    chatForm.append(msgInput,el('button','Poslat','primary'))
+    chatForm.onsubmit=e=>{
+      e.preventDefault();const val=msgInput.value
+      void action('chat',undefined,{text:val,nick:guestNick()}).then(()=>{if(msgInput.value===val)msgInput.value=''}).catch(x=>note(x.message))
+    }
+    right.append(el('h2','Chat u stolu'),chatList,chatForm)
+    const grid=el('div','','lobby-grid')
+    grid.append(left,right)
+    screen.replaceChildren(hero('Čekárna · 1–4 hráči',title,grid))
+    old=left
+    renderChatInto(chatList,state.chat)
+  }
+  const key=JSON.stringify([v.config,v.admin,state.spectator,v.seats.map(s=>[s.n,s.online])])
   if(old.dataset.key===key)return
   old.dataset.key=key
   const list=el('ul','','people')
   for(const s of v.seats){const li=el('li');li.append(el('strong',s.n),el('span',s.online?'Připojený':'Čeká'));list.append(li)}
   const line=el('div','','choice')
   line.append(el('span',code,'code'),btn('Zkopírovat pozvánku',protect(async()=>{await navigator.clipboard.writeText(location.href);note('Odkaz zkopírován.')})))
+  const leaveBtn=btn('Odejít ze stolu',()=>{if(state?.mode==='online'&&!state.spectator)void action('leave').then(localHome).catch(e=>note(e.message));else localHome()})
   const next=panel(line,list)
-  if(v.admin){
+  if(state.spectator){
+    const acts=block(leaveBtn)
+    if(info.account&&v.seats.length+(v.config?.bots??0)<4){
+      acts.prepend(btn('Přisednout ke stolu',ask('sit'),true))
+    }
+    next.append(el('p','Sleduješ stůl jako divák.','muted'),acts)
+  }else if(v.admin){
     const select=el('select');for(let i=0;i<=(v.config?.maxBots??0);i++){const o=el('option',String(i));o.value=String(i);select.append(o)}
     select.value=String(v.config?.bots??0);select.onchange=()=>void action('bots',Number(select.value)).catch(x=>note(x.message))
     const start=btn('Zahájit hru',ask('start'),true);start.disabled=v.seats.length+(v.config?.bots??0)<2
-    next.append(lab('Přidat hráče počítače',select),start)
-  }else next.append(el('p','Až bude stůl připravený, hostitel spustí hru.','muted'))
+    next.append(lab('Přidat hráče počítače',select),block(start,leaveBtn))
+  }else next.append(el('p','Až bude stůl připravený, hostitel spustí hru.','muted'),block(leaveBtn))
   old.replaceChildren(...next.childNodes)
 }
 function controller(){
@@ -295,11 +599,14 @@ function controller(){
 function push(){
   if(!port||!state)return
   const id=state.mode==='local'?'local':state.view.me.at>=0?'seat'+state.view.me.at:'watch'
-  port.postMessage({type:'view',view:state.view,me:{id},lang:'cs',...(interaction?{}:{resumed:true,interaction:interaction=crypto.randomUUID().replace(/-/g,'').slice(0,24)})})
+  const viewWithOnline={...state.view,webOnline:state.mode==='online',webSpectators:state.spectators??0,webUnread:unreadChat}
+  port.postMessage({type:'view',view:viewWithOnline,me:{id},lang:'cs',...(interaction?{}:{resumed:true,interaction:interaction=crypto.randomUUID().replace(/-/g,'').slice(0,24)})})
   shareSound()
 }
 window.addEventListener('message',e=>{
   if(!frame||e.source!==frame.contentWindow||e.origin!==location.origin)return
+  if(e.data?.yahtzeeChat){toggleChatOverlay();return}
+  if(e.data?.yahtzeeLeave){leaveToOnlineLobby();return}
   if(e.data?.yahtzeeSound===nonce&&typeof e.data.enabled==='boolean'){chooseSound(e.data.enabled);return}
   if(e.data?.ready!==nonce)return
   const ch=new MessageChannel();port?.close();port=ch.port1;interaction=''
@@ -313,6 +620,9 @@ window.addEventListener('message',e=>{
     const payload=d.payload
     if(!payload||typeof payload.op!=='string')return
     if(d.kind==='sample'){
+      if(payload.op==='webChat'){toggleChatOverlay();return}
+      if(payload.op==='webReactMenu'){openReactionPicker();return}
+      if(payload.op==='webLeave'){leaveToOnlineLobby();return}
       if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));return
     }
     if(d.kind!=='action')return
@@ -341,9 +651,13 @@ function board(){
       onPause:()=>{
         if(!state)return
         fx('select')
+        if(state.spectator){leaveToOnlineLobby();return}
         if(state.phase==='pause'){void action('resume')}
         else {void action('pause');openPauseDialog()}
       },
+      onToggleChat:()=>{fx('select');toggleChatOverlay()},
+      onOpenReactions:()=>{fx('select');openReactionPicker()},
+      onInspectSeat:(i)=>{fx('select');seatDetail.inspect(i)},
       onShake:(x,y,q)=>{
         if(!state)return
         const now=performance.now()
@@ -354,7 +668,8 @@ function board(){
     })
     screen.replaceChildren(tvBoard.root)
   }
-  tvBoard.update(state.view,state.phase==='pause')
+  tvBoard.update(state.view,state.phase==='pause',{online:state.mode==='online',spectator:state.spectator,spectators:state.spectators,unreadChat})
+  seatDetail.refresh(state.view)
 }
 function renderRoom(){
   if(!state)return
@@ -371,15 +686,24 @@ $('exit').onclick=()=>{
   if(state.phase==='lobby'){if(state.mode==='online')void action('leave').then(localHome).catch(e=>note(e.message));else localHome();return}
   openPauseDialog()
 }
-$('conversation').onclick=()=>{const c=$('chat');c.hidden=!c.hidden;if(!c.hidden){$('messages').scrollTop=$('messages').scrollHeight;$('chat-text').focus()}}
+$('conversation').onclick=toggleChatOverlay
 $('chat-close').onclick=()=>$('chat').hidden=true
+document.addEventListener('pointerdown',e=>{
+  if(reactPicker&&performance.now()-reactOpenedAt>250&&!reactPicker.contains(e.target as Node))closeReactionPicker()
+  const c=$('chat')
+  if(c.hidden||performance.now()-chatOpenedAt<250)return
+  if(c.contains(e.target as Node))return
+  if((e.target as HTMLElement)?.closest?.('.tv-hit'))return
+  c.hidden=true
+})
 $<HTMLFormElement>('chat-form').onsubmit=e=>{
   e.preventDefault();const x=$<HTMLInputElement>('chat-text'), val=x.value
-  void action('chat',undefined,{text:val}).then(()=>{if(x.value===val)x.value=''}).catch(e=>note(e.message))
+  void action('chat',undefined,{text:val,nick:guestNick()}).then(()=>{if(x.value===val)x.value=''}).catch(e=>note(e.message))
 }
 canvasMode.addEventListener('change',()=>{if(state)renderRoom()})
 soundTrack()
 window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('chat').hidden){e.preventDefault();$('chat').hidden=true;return}
   if(e.key==='Escape'&&zone==='board'&&state){
     e.preventDefault()
     if(state.phase==='pause'){document.querySelector('dialog.tv-pause-dialog')?.remove();void action('resume')}

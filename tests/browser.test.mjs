@@ -113,3 +113,30 @@ test('warm browser reload goes offline and can play both local modes with no API
     assert.deepEqual(requests,[])
   }finally{await b.close()}
 })
+
+test('offline Yahtzee uses the new salute after the roll, scores 50, and does not replay after reopening',{timeout:24000,skip:!base},async()=>{
+  const {Game}=await import('../dist/engine.mjs')
+  const b=await webkit.launch()
+  try{
+    const p=await b.newPage({viewport:{width:393,height:852},hasTouch:true,isMobile:true})
+    const game=new Game(2,'949').save()
+    await p.addInitScript(game=>{
+      const key='yahtzee-offline-v1-local'
+      if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+        v:1,mode:'local',phase:'play',players:[{n:'Alena',c:0x4681b1,bot:false},{n:'Boris',c:0xc96b55,bot:false}],
+        id:'five-deterministic',counter:0,game,roll:null,award:null,end:null,rec:[]
+      }))
+    },game)
+    await p.goto(new URL('?mistni=local',base).href)
+    const f=p.frameLocator('iframe')
+    await f.locator('button.cup').click()
+    await f.locator('.prize.salute:not([hidden])').getByText('YAHTZEE!',{exact:true}).waitFor()
+    await p.reload()
+    await f.locator('button.tile:not([disabled])').first().waitFor()
+    assert.equal(await f.locator('.prize.salute:not([hidden])').count(),0)
+    await f.locator('button.tile').filter({hasText:'Yahtzee'}).filter({hasText:'50'}).click()
+    const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('yahtzee-offline-v1-local')))
+    const reopened=new Game(2,'0');reopened.load(saved.game)
+    assert.equal(JSON.parse(reopened.state()).cards[0].scores[11],50)
+  }finally{await b.close()}
+})

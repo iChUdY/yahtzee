@@ -5,7 +5,7 @@ const buffers = new Map<Cue,AudioBuffer>()
 const playing = new Map<AudioBufferSourceNode,{key:Cue;gain:GainNode}>()
 let audio:AudioContext|undefined
 let bus:GainNode|undefined
-// The web shell owns the persisted preference and sends it after every attach.
+// The standalone web shell owns the persisted preference and sends it after every attach.
 let selected=false
 let active=false
 let primed=false

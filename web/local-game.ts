@@ -6,7 +6,7 @@ type Mode = 'solo'|'local'
 type Player = {n:string;c:number;bot:boolean}
 type Board = {
   rev:number;active:number;round:number;rolls:number;dice:number[];mask:number;
-  canRoll:boolean;canHold:boolean;bonus:number;finished:boolean;
+  canRoll:boolean;canHold:boolean;bonus:number;five:boolean;fives:number;finished:boolean;
   points:(number|null)[];cards:Pick<View['seats'][number],'scores'|'upper'|'lower'|'bonus'|'joker'|'total'>[];
   rank?:Fin['rank'];titles?:Fin['titles'];stats?:Fin['stats'];
 }
@@ -27,8 +27,9 @@ const read=(k:string)=>JSON.parse(localStorage.getItem(k)||'null')
 const readHall=():Hall=>{try{return read(recordsKey)||{records:[],players:[]}}catch{return {records:[],players:[]}}}
 type Roll=Omit<NonNullable<View['roll']>,'age'>&{began:number}
 type Award=Omit<NonNullable<View['award']>,'age'>&{began:number}
+type Salute=Omit<NonNullable<View['salute']>,'age'>&{began:number}
 type Save={v:1;mode:Mode;players:Player[];phase:'play'|'pause'|'results';id:string;counter:number;
-   game:string;roll:Roll|null;award:Award|null;end:number|null;rec:(number|null)[]}
+   game:string;roll:Roll|null;award:Award|null;salute?:Salute|null;end:number|null;rec:(number|null)[]}
 export type LocalState={code:Mode;mode:Mode;title:string;phase:'play'|'pause'|'results';chat:[];view:View}
 function label(value:string){return value.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,22)}
 
@@ -50,6 +51,8 @@ export class LocalGame {
       const game=new KotlinGame(data.players.length,'0')
       game.load(data.game)
       if(data.roll&&Date.now()>=data.roll.began+data.roll.ms)data.roll=null
+      // A fresh tab uses the saved board, not the previous presentation event.
+      data.salute=null;data.award=null
       // An interrupted results screen opens in its settled state.
       if(data.end!==null)data.end=Math.min(data.end,Date.now()-9500)
       return new LocalGame(data,game,onState)
@@ -79,9 +82,10 @@ export class LocalGame {
     const seats=d.players.map((p,i)=>({...p,...m.cards[i],online:true}))
     const view:View={
       s:d.phase==='results'?'play':d.phase,t:this.token,localGame:true,round:m.round,a:m.finished?-1:m.active,dice:m.dice,
-      held:held(m.mask),rolls:m.rolls,seats,admin:true,scorePreview:points,
+      held:held(m.mask),rolls:m.rolls,seats,admin:true,scorePreview:points,rollBonus:show?m.bonus:0,
       me:{at,active,canRoll:active&&m.canRoll,canHold:active&&m.canHold,bonus:active?m.bonus:0,eligible:active?points:noPoints()},
       ...(d.roll?{roll:{...d.roll,age:Math.max(0,Math.min(d.roll.ms,now-d.roll.began))}}:{}),
+      ...(d.salute&&now-d.salute.began<d.salute.ms?{salute:{...d.salute,age:now-d.salute.began}}:{}),
       ...(d.award&&now-d.award.began<1600?{award:{...d.award,age:now-d.award.began}}:{})
     }
     if(d.end!==null&&m.finished&&m.rank&&m.titles&&m.stats){
@@ -103,7 +107,7 @@ export class LocalGame {
     else if(op==='skip'&&d.phase==='results')d.end=Date.now()-9500
     else if(op==='rematch'&&d.phase==='results'){
       this.game=new KotlinGame(d.players.length,seed())
-      d.phase='play';d.id=uuid();d.roll=null;d.award=null;d.end=null;d.rec=[]
+      d.phase='play';d.id=uuid();d.roll=null;d.award=null;d.salute=null;d.end=null;d.rec=[]
     }else if((op==='menu'&&d.phase==='results')||(op==='leaveSaved'&&d.phase==='pause')){this.close();return 'home'}
     else if(op==='discard'||op==='leaveDiscard'){this.discard();return 'home'}
     else throw Error('move')
@@ -114,10 +118,12 @@ export class LocalGame {
     if(!this.game.move(before.active,before.rev,op,at))throw Error('move')
     const after=this.board()
     if(op==='roll'){
+      d.salute=null
       d.roll={id:++d.counter,seed:animationSeed(),from:before.dice,to:after.dice,held:held(before.mask),ms:1100,began:Date.now()}
     }
     if(op==='score'){
-      d.award={id:++d.counter,seat:before.active,row:at,pts:before.points[at]??0,bonus:before.bonus,began:Date.now()}
+      d.salute=null
+      d.award={id:++d.counter,seat:before.active,row:at,pts:before.points[at]??0,bonus:before.bonus,upper:after.cards[before.active].bonus-before.cards[before.active].bonus,began:Date.now()}
       if(after.finished){d.phase='results';d.end=Date.now()+800;this.record(after)}
     }
     this.token=uuid();this.emit()
@@ -143,7 +149,16 @@ export class LocalGame {
     const d=this.data
     if(this.closed||d.phase!=='play')return
     if(d.roll){
-      this.timer=window.setTimeout(()=>{d.roll=null;this.token=uuid();this.emit()},Math.max(0,d.roll.began+d.roll.ms-Date.now()))
+      this.timer=window.setTimeout(()=>{
+        const id=d.roll?.id
+        d.roll=null
+        const m=this.board()
+        if(id&&m.five){
+          const count=Math.max(1,m.fives||1), tier=Math.min(3,count)
+          d.salute={id,count,tier,ms:1750+650*tier,began:Date.now()}
+        }
+        this.token=uuid();this.emit()
+      },Math.max(0,d.roll.began+d.roll.ms-Date.now()))
     }else if(d.players[this.board().active].bot){
       this.timer=window.setTimeout(()=>{
         const m=this.board()
@@ -152,7 +167,7 @@ export class LocalGame {
         if(choice.row>=0){this.move('score',choice.row);return}
         if(choice.mask!==m.mask&&!this.game.move(m.active,m.rev,'mask',choice.mask))throw Error('move')
         this.move('roll')
-      },510)
+      },Math.max(510,d.salute?d.salute.ms+d.salute.began-Date.now()+250:0))
     }
   }
 }

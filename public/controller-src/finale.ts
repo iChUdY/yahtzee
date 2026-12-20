@@ -40,7 +40,7 @@ export class FinalePage {
     this.start=performance.now()-fin.age
     const winners=order.filter(seat=>fin.rank[seat]===1)
     const line=order.length===1?v.seats[0].n:winners.length===1?fill('winner',v.seats[winners[0]].n):t('tie')
-    head.append(el('span','edition',t('final')),mark(el('h1','headline',line),MARK.WIN))
+    head.append(mark(el('span','edition',t('final')),MARK.HEADLINE),mark(el('h1','headline',line),MARK.WIN))
     this.pad=new Pad(v,order)
     this.podium=new Podium(v,order)
     const cards=el('ol','cards')

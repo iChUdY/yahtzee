@@ -1,5 +1,6 @@
-/** 3D projected rounded cube with recessed pips, lighting, drop shadow and focus ring. 1:1 port of TvDice.kt. */
+/** 3D projected solid rounded cube with recessed pips, drop shadow and focus ring. 1:1 port of TvDice.kt (1.2.2). */
 import { argb } from './ink';
+import { TvCube, TvLight } from './cube';
 
 export interface TvPose {
   x: number;
@@ -9,6 +10,7 @@ export interface TvPose {
   pitch: number;
   yaw: number;
   turn: number;
+  tilt: number;
   lift: number;
 }
 
@@ -20,7 +22,12 @@ class TvBasis {
   y = new Float32Array(3);
   z = new Float32Array(3);
 
-  set(face: number, pitch: number, yaw: number, turn: number): void {
+  private g = 1;
+  private h = 0;
+
+  set(face: number, pitch: number, yaw: number, turn: number, tilt = 0): void {
+    this.g = Math.cos(tilt);
+    this.h = Math.sin(tilt);
     const a = Math.cos(pitch), b = Math.sin(pitch);
     const c = Math.cos(yaw), d = Math.sin(yaw);
     const e = Math.cos(turn), f = Math.sin(turn);
@@ -36,8 +43,8 @@ class TvBasis {
     const i = Math.abs(index) - 1;
     const sign = index < 0 ? -1 : 1;
     this.x[i] = dx * sign;
-    this.y[i] = dy * sign;
-    this.z[i] = dz * sign;
+    this.y[i] = (dy * this.g - dz * this.h) * sign;
+    this.z[i] = (dy * this.h + dz * this.g) * sign;
   }
 
   number(i: number): number {
@@ -48,6 +55,7 @@ class TvBasis {
 
 export class TvDice {
   private axes = new TvBasis();
+  private body = new TvCube(TvLight.TABLE);
   private u = 0;
   private v = 1;
   private cx = 0;
@@ -73,7 +81,7 @@ export class TvDice {
     g.fill();
     g.restore();
 
-    this.axes.set(pose.face, pose.pitch, pose.yaw, pose.turn);
+    this.axes.set(pose.face, pose.pitch, pose.yaw, pose.turn, pose.tilt);
     g.save();
     g.translate(pose.x, pose.y - h);
     this.side = pose.size * (1 + 0.0027 * h);
@@ -89,44 +97,25 @@ export class TvDice {
       g.stroke();
     }
 
-    for (let pass = 0; pass <= 1; pass++) {
-      for (let i = 0; i < 3; i++) {
-        const sign = this.axes.z[i] >= 0 ? 1 : -1;
-        const nz = this.axes.z[i] * sign;
-        if (nz * CAMERA <= 0.5) continue;
-        this.cx = this.axes.x[i] * sign * 0.5;
-        this.cy = this.axes.y[i] * sign * 0.5;
-        this.cz = nz * 0.5;
-        this.u = (i + 1) % 3;
-        this.v = (i + 2) % 3;
+    this.body.draw(g, this.axes, this.side, false);
 
-        if (pass === 0) {
-          const grey = Math.floor(57 + nz * 100);
-          g.fillStyle = `rgb(${grey},${grey + 1},${grey + 6})`;
-          this.faceShape(g, 0.479, 0.045);
-          g.fill();
-          continue;
-        }
-
-        const k = Math.max(0, Math.min(0.83, 0.76 * nz + 0.42 * this.cy - 0.24 * this.cx));
-        const tone = Math.floor(55 + k * 233);
-        g.fillStyle = `rgb(${tone},${tone},${Math.min(255, tone + 8)})`;
-        this.faceShape(g, 0.5, 0.112);
-        g.fill();
-        g.strokeStyle = argb(nz > 0.72 ? 0x8bffffff : 0x4ff0f6ff);
-        g.lineWidth = 0.016 * this.side;
-        g.stroke();
-
-        if (nz < 0.15) continue;
-        this.dots(g, this.axes.number(i));
-        g.save();
-        g.translate(0, 0.018 * this.side);
-        g.fillStyle = argb(nz > 0.7 ? 0xa8ffffff : 0x50ece7e2);
-        g.fill();
-        g.restore();
-        g.fillStyle = argb(nz > 0.75 ? 0xff211d24 : 0xff131216);
-        g.fill();
-      }
+    for (let i = 0; i < 3; i++) {
+      const sign = this.axes.z[i] >= 0 ? 1 : -1;
+      const nz = this.axes.z[i] * sign;
+      if (nz < 0.15 || nz * CAMERA <= 0.5) continue;
+      this.cx = this.axes.x[i] * sign * 0.5;
+      this.cy = this.axes.y[i] * sign * 0.5;
+      this.cz = nz * 0.5;
+      this.u = (i + 1) % 3;
+      this.v = (i + 2) % 3;
+      this.dots(g, this.axes.number(i));
+      g.save();
+      g.translate(0, 0.018 * this.side);
+      g.fillStyle = argb(nz > 0.7 ? 0xa8ffffff : 0x50ece7e2);
+      g.fill();
+      g.restore();
+      g.fillStyle = argb(nz > 0.75 ? 0xff211d24 : 0xff131216);
+      g.fill();
     }
     g.restore();
   }

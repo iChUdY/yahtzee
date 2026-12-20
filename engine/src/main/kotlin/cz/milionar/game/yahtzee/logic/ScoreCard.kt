@@ -57,7 +57,7 @@ class ScoreCard internal constructor(rows: List<Int> = List(SIZE) { EMPTY }, val
                 else -> sum
             }
         }
-        return Preview(points, if (five && rows[YAHTZEE] == 50) 100 else 0)
+        return Preview(points, five, if (five && rows[YAHTZEE] == 50) 100 else 0)
     }
 
     internal fun write(row: Int, points: Int, bonus: Int): ScoreCard {
@@ -89,4 +89,4 @@ class ScoreCard internal constructor(rows: List<Int> = List(SIZE) { EMPTY }, val
     }
 }
 
-internal class Preview(val points: IntArray, val bonus: Int)
+internal class Preview(val points: IntArray, val five: Boolean, val bonus: Int)

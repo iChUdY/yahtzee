@@ -75,11 +75,49 @@ button:is(.gold,.step,.secondary):disabled{filter:grayscale(.52) brightness(.65)
   position:fixed;bottom:54px;white-space:normal;
   text-align:center;width:max-content
 }
-.prize {animation:prize 1.6s ease-out both}
+.info {position:relative;container-type:inline-size}
+.info:has(.prize:not([hidden]))>span,.info:has(.prize:not([hidden]))>.active-name {visibility:hidden}
+.prize:not([hidden]) {
+  display:grid;place-content:center;position:absolute;inset:0;
+  max-width:none;padding:0 3px;text-align:center;transform:none;
+  font-size:clamp(11px,6.6cqw,17px);line-height:1.04;
+  white-space:normal;overflow-wrap:anywhere;animation:prize 1.6s ease-out both;
+  background:linear-gradient(#385885,#0d1934);color:#ffdc76
+}
+.prize strong {white-space:nowrap;display:flex;align-items:baseline;justify-content:center;gap:.2em}
+.prize .scorer {display:inline-block;vertical-align:bottom;max-width:24cqw;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.prize:not(.salute) strong {font-size:clamp(10px,5.5cqw,17px)}
+.prize b {color:#fff3dc}
+.prize.salute:not([hidden]) {
+  border:none;box-shadow:none;background:none;overflow:visible;
+  animation-name:reveal;isolation:isolate
+}
+.salute::before {
+  content:"";position:absolute;inset:-12% 0;z-index:-1;
+  background:repeating-conic-gradient(#fff4 0deg 1deg,transparent 1deg 3deg),
+    radial-gradient(ellipse,#fff,#84d9ff 29%,#8dfe53 42%,#ffb300 55%,#f10 64%,#f100 73%);
+  mask-image:radial-gradient(ellipse,#000 40%,transparent 73%)
+}
+.salute strong {
+  font:1000 min(13cqw,6vh,36px)/1.15 system-ui;letter-spacing:-.05em;
+  color:#ffe112;-webkit-text-stroke:.5px #fff;transform:rotate(-7deg);
+  text-shadow:1px 2px #ed2606,2px 4px #b00000,2px 5px 3px #370000
+}
+.salute b {text-shadow:0 1px 3px black,0 1px 6px black;margin-top:3px}
+@keyframes reveal {
+  0%,7%{transform:scale(.05);opacity:0}
+  18%{transform:scale(1.08);opacity:1}
+  30%,86%{transform:scale(1);opacity:1}
+  to{opacity:0}
+}
+.salute i {position:absolute;top:0;width:3px;height:7px;background:#ffca52;animation:flake 1.25s linear both}
+.salute i:nth-child(3n){background:#94e6ff}
+.salute i:nth-child(3n+1){background:#ff7166}
+@keyframes flake {to{transform:translateY(50px) rotate(400deg);opacity:0}}
 @keyframes prize {
-  from{transform:translate(-50%,10px);opacity:0}
-  15%,78%{transform:translate(-50%,-6px);opacity:1}
-  to{transform:translate(-50%,-24px);opacity:0}
+  from{transform:scale(.88)}
+  15%,82%{opacity:1;transform:scale(1)}
+  to{opacity:0}
 }
 .avatar {
   position:relative;display:grid;place-items:center;

@@ -16,7 +16,8 @@ export interface TvAward {
   seat: number;
   category: number;
   points: number;
-  bonus: boolean;
+  bonus: number;
+  upper: number;
   elapsedMs: number;
 }
 
@@ -47,6 +48,12 @@ export interface TvState {
   seats: TvSeat[];
   roll: TvRoll | null;
   award: TvAward | null;
+  rollBonus: number;
+  online?: boolean;
+  spectator?: boolean;
+  spectators?: number;
+  unreadChat?: number;
+  salute: { id: number; count: number; tier: number; duration: number; began: number } | null;
 }
 
 function push(p: number): number {
@@ -123,6 +130,8 @@ export class TvCupMotion {
 }
 
 export const WELL_X = 578;
+export const TABLE_TILT = -0.32;
+const WELL_TILT = -0.19;
 export const AWARD_MS = 1040;
 const HOLD_MS = 195;
 
@@ -241,15 +250,14 @@ export class TvMotion {
     const tx = this.targetX[i] + this.noise(s, 21) * 17;
     const ty = this.targetY[i] + this.noise(s, 22) * 17;
     const twist = this.noise(s, 23) * 0.54;
-    const yaw = this.noise(s, 24) * 0.16;
-    const tip = -0.32 + this.noise(s, 25) * 0.065;
     out.lift = 0;
     out.x = tx;
     out.y = ty;
     out.size = 51;
     out.turn = twist;
-    out.pitch = tip;
-    out.yaw = yaw;
+    out.pitch = 0;
+    out.yaw = 0;
+    out.tilt = TABLE_TILT;
     if (roll !== null && progress < 1 && !roll.held[i]) {
       this.fly(i, s, progress, out);
       return;
@@ -267,8 +275,7 @@ export class TvMotion {
       out.lift = 55 * h * (1 - h);
       out.size = 48 + free * 3;
       out.turn = twist * free;
-      out.pitch = -0.19 + (tip + 0.19) * free;
-      out.yaw = yaw * free;
+      out.tilt = WELL_TILT + (TABLE_TILT - WELL_TILT) * free;
     }
   }
 

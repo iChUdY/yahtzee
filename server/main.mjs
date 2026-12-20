@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, uid TEXT, until INTEG
 CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, payload TEXT NOT NULL, touched INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS scores(match TEXT NOT NULL, uid TEXT NOT NULL, name TEXT NOT NULL, total INTEGER NOT NULL, rank INTEGER NOT NULL,
     online INTEGER NOT NULL, at INTEGER NOT NULL, detail TEXT NOT NULL, award TEXT NOT NULL, PRIMARY KEY(match,uid));
+CREATE TABLE IF NOT EXISTS lobby_chat(id TEXT PRIMARY KEY, name TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, guest INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS scores_user ON scores(uid,at);
 CREATE INDEX IF NOT EXISTS scores_best ON scores(online,total DESC,at);
 `);
@@ -30,7 +31,7 @@ function clientIP(req){
   const loopback=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer);
   return trustProxy&&loopback&&typeof req.headers['x-real-ip']==='string'?req.headers['x-real-ip'].slice(0,64):peer;
 }
-const rooms=new Map(), listeners=new Map(), rates=new Map();
+const rooms=new Map(), listeners=new Map(), lobbyListeners=new Set(), rates=new Map(), disconnectTimers=new Map(), voteTimers=new Map();
 const publicURL=process.env.YAHTZEE_PUBLIC_URL?new URL(process.env.YAHTZEE_PUBLIC_URL):null;
 if(publicURL&&(!['http:','https:'].includes(publicURL.protocol)||publicURL.username||publicURL.password||publicURL.search||publicURL.hash))throw new Error('YAHTZEE_PUBLIC_URL must be an HTTP(S) URL without credentials, query, or fragment');
 const release=process.env.RELEASE||(()=>{try{return readFileSync('RELEASE','utf8').trim()}catch{return 'dev'}})();
@@ -89,9 +90,9 @@ async function account(op,b,req,res,s) {
   if(s)revoke(s);
   return issue(res,user);
 }
-function revoke(s){run('DELETE FROM sessions WHERE hash=?',s.h);for(const set of listeners.values())for(const w of set)if(w.session.h===s.h)w.close(1008,'session');}
+function revoke(s){run('DELETE FROM sessions WHERE hash=?',s.h);for(const w of lobbyListeners)if(w.session.h===s.h)w.close(1008,'session');for(const set of listeners.values())for(const w of set)if(w.session.h===s.h)w.close(1008,'session');}
 function persist(r) {
-  const {game,timer,...rest}=r;
+  const {game,timer,watchers,...rest}=r;
   run('INSERT INTO rooms VALUES (?,?,?) ON CONFLICT(code) DO UPDATE SET payload=excluded.payload,touched=excluded.touched',r.code,JSON.stringify({...rest,data:game?.save()}),now());
 }
 function get(code) {
@@ -101,7 +102,9 @@ function get(code) {
   if(!saved)return null;
   const r=JSON.parse(saved.payload);
   if(r.data){r.game=new Game(r.seats.length,'0');r.game.load(r.data);delete r.data;}
-  rooms.set(code,r); schedule(r);return r;
+  rooms.set(code,r);
+  if(r.vote)voteTimers.set(code,setTimeout(()=>resolveVote(r),Math.max(0,r.vote.until-now())));
+  schedule(r);return r;
 }
 function member(r,s){return r&&s?r.seats.findIndex(p=>p.id===s.id):-1;}
 function seat(s,i){return {id:s.id,n:s.name,account:s.user,c:levels[i],bot:false};}
@@ -124,27 +127,114 @@ function profile(s){
   return {...hall(s).players[0],wins:row('SELECT COUNT(*) n FROM scores WHERE uid=? AND rank=1',s.id).n,
     history:q('SELECT total,rank,online,at,detail,award FROM scores WHERE uid=? ORDER BY at DESC LIMIT 25',s.id).map(x=>({...x,detail:JSON.parse(x.detail),award:JSON.parse(x.award)}))};
 }
+function spectatorCount(r){
+  let n=0;
+  for(const w of listeners.get(r.code)||[])if(member(r,w.session)<0)n++;
+  return n;
+}
+function canWatch(r,s){
+  return !!r&&!!s&&r.mode==='online'&&r.listed===true&&(r.phase!=='lobby'||!!r.watchers?.has(s.id));
+}
+function lobbyMessages(){
+  return q('SELECT id,name n,text,at,guest FROM lobby_chat ORDER BY at DESC LIMIT 60').reverse();
+}
+function addLobbyChat(s,b){
+  limited('lobby-chat:'+s.id,8,10000);
+  const text=clean(b.text,280);if(!text)fail('chat');
+  const guest=s.user?0:1;
+  const name=s.user?s.name:(clean(b.nick,22)||'Host');
+  run('INSERT INTO lobby_chat VALUES (?,?,?,?,?)',randomUUID(),name,text,now(),guest);
+  run('DELETE FROM lobby_chat WHERE id NOT IN (SELECT id FROM lobby_chat ORDER BY at DESC LIMIT 60)');
+  broadcastLobby();
+}
 function lobbyList(s){
-  if(!s.user)return [];
-  return q('SELECT code,payload FROM rooms WHERE touched>? ORDER BY touched DESC LIMIT 100',now()-86400000).map(({payload})=>JSON.parse(payload)).filter(r=>r.mode==='online'&&r.listed&&r.phase==='lobby'&&r.seats.length+r.bots<4).slice(0,20).map(r=>({code:r.code,title:r.title,n:r.seats.length,bots:r.bots}));
+  return q('SELECT code,payload FROM rooms WHERE touched>? ORDER BY touched DESC LIMIT 100',now()-86400000)
+    .map(({payload})=>JSON.parse(payload))
+    .filter(r=>r.mode==='online'&&r.seats.length>0)
+    .slice(0,30)
+    .map(r=>{
+      const joined=member(r,s)>=0;
+      // The public lobby can advertise a locked table, but never its invite code or private title.
+      return {code:r.listed||joined?r.code:null,title:r.listed||joined?r.title:'Soukromý stůl',
+        phase:r.phase,listed:!!r.listed,locked:!r.listed,joined,n:r.seats.length,bots:r.bots,spectators:spectatorCount(r)};
+    });
+}
+function broadcastLobby(){
+  if(!lobbyListeners.size)return;
+  const chat=lobbyMessages();
+  for(const w of lobbyListeners)send(w,{type:'lobby',rooms:lobbyList(w.session),chat});
+}
+function clearRoomTimers(code){
+  for(const [k,t] of disconnectTimers)if(k.startsWith(code+':')){clearTimeout(t);disconnectTimers.delete(k);}
+  const vt=voteTimers.get(code);if(vt){clearTimeout(vt);voteTimers.delete(code);}
+}
+function destroyRoom(r,reason='closed'){
+  clearTimeout(r.timer);clearRoomTimers(r.code);
+  const set=listeners.get(r.code);
+  if(set){for(const w of set){send(w,{type:'closed',reason});w.close(1000,reason);}listeners.delete(r.code);}
+  r.seats=[];rooms.delete(r.code);run('DELETE FROM rooms WHERE code=?',r.code);broadcastLobby();
+}
+function pushEvent(r,text){
+  if(!r||r.mode!=='online')return;
+  r.chat=[...r.chat,{id:randomUUID(),sys:true,n:'',text,at:now()}].slice(-60);
+}
+function resolveVote(r){
+  const v=r.vote;if(!v)return;
+  const vt=voteTimers.get(r.code);if(vt){clearTimeout(vt);voteTimers.delete(r.code);}
+  const vals=Object.values(v.votes);
+  const altCount=vals.filter(x=>x==='alt').length;
+  const botCount=vals.filter(x=>x==='bot').length;
+  const chooseAlt=altCount>botCount;
+  r.vote=null;
+  const seat=r.seats[v.seatIndex];
+  if(v.mode==='solo'&&chooseAlt){destroyRoom(r,'ended');return;}
+  if(seat){
+    seat.account=false;
+    seat.bot=true;
+    if(chooseAlt){pushEvent(r,`${seat.n} byl vyřazen ze hry.`);seat.dropped=true;seat.n=seat.n.replace(/ \(.*\)$/,'')+' (Vyřazen)';}
+    else {pushEvent(r,`Za ${seat.n} dohraje počítač.`);if(!seat.n.endsWith('(Bot)'))seat.n+=' (Bot)';}
+  }
+  renew(r);
+}
+function triggerPlayerLeft(r,seatIndex){
+  const seat=r.seats[seatIndex];
+  if(!seat||seat.bot||r.phase!=='play'||r.mode!=='online')return;
+  seat.account=false;
+  const humans=r.seats.filter((p,i)=>i!==seatIndex&&!p.bot&&!p.dropped);
+  if(humans.length===0){destroyRoom(r,'empty');return;}
+  if(r.host===seat.id)r.host=humans[0].id;
+  const mode=humans.length===1?'solo':'multi';
+  r.vote={seatIndex,name:seat.n,mode,votes:{},until:now()+15000};
+  pushEvent(r,`${seat.n} odešel ze stolu.`);
+  const vt=voteTimers.get(r.code);if(vt)clearTimeout(vt);
+  voteTimers.set(r.code,setTimeout(()=>resolveVote(r),15000));
+  renew(r);
 }
 function view(r,s) {
   const m=r.game&&JSON.parse(r.game.state()), admin=r.host===s.id, idx=r.mode==='local'&&admin&&m&&!m.finished&&!r.seats[m.active].bot?m.active:member(r,s);
   const rolling=!!r.roll, options=rolling||r.phase!=='play'?null13():m?.points||null13();
   const active=!!m&&m.active===idx&&!m.finished&&!rolling&&r.phase==='play';
-  const award=r.award&&now()-r.award.began<1600?{id:r.award.id,seat:r.award.seat,row:r.award.row,pts:r.award.pts,bonus:r.award.bonus,age:now()-r.award.began}:undefined;
+  const award=r.award&&now()-r.award.began<1600?{id:r.award.id,seat:r.award.seat,row:r.award.row,pts:r.award.pts,bonus:r.award.bonus,upper:r.award.upper||0,age:now()-r.award.began}:undefined;
+  const salute=r.salute&&now()-r.salute.began<r.salute.ms?{id:r.salute.id,count:r.salute.count,tier:r.salute.tier,age:now()-r.salute.began,ms:r.salute.ms}:undefined;
   const seats=r.seats.map(({n,c,bot,id,account},i)=>({n,c,bot,...(account?{st:sticker(id)}:{}),online:r.mode==='local'||bot||id===s.id||[...(listeners.get(r.code)||[])].some(w=>w.session.id===id),...m?.cards[i]??{scores:null13(),upper:0,lower:0,bonus:0,joker:0,total:0}}));
   const v={s:r.phase==='lobby'?'setup':r.phase==='results'?'play':r.phase,t:r.token,a:m?.finished?-1:m?.active??-1,round:m?.round??1,dice:m?.dice||[0,0,0,0,0],rolls:m?.rolls||0,
-    held:Array.from({length:5},(_,i)=>!!(m?.mask&(1<<i))),seats,admin,scorePreview:options,
+    held:Array.from({length:5},(_,i)=>!!(m?.mask&(1<<i))),seats,admin,scorePreview:options,rollBonus:rolling?0:m?.bonus||0,
     me:{at:idx,active,canRoll:active&&m.canRoll,canHold:active&&m.canHold,bonus:active?m.bonus:0,eligible:active?options:null13()},
     config:{remote:false,bots:r.bots,connected:r.seats.filter(x=>!x.bot).length,cap:4,ready:true,maxBots:4-r.seats.filter(x=>!x.bot).length},
-    award,shake:{q:0,id:0}};
+    award,salute,shake:{q:0,id:0}};
   if(rolling){const {began,...e}=r.roll;v.roll={...e,age:Math.min(e.ms,Math.max(0,now()-began))};}
   if(r.finale&&m?.finished){const f=r.finale;v.fin={id:r.match,ms:9500,age:r.skip?9500:Math.min(9500,now()-f.began),rank:m.rank,titles:m.titles,stats:m.stats,rec:f.rec};v.podium=true;}
-  return {code:r.code,title:r.title,phase:r.phase,mode:r.mode,chat:r.chat,view:v};
+  const vote=r.vote?{seatIndex:r.vote.seatIndex,name:r.vote.name,mode:r.vote.mode,votes:r.vote.votes,leftMs:Math.max(0,r.vote.until-now())}:undefined;
+  return {code:r.code,title:r.title,phase:r.phase,mode:r.mode,listed:!!r.listed,spectators:spectatorCount(r),spectator:member(r,s)<0,vote,chat:r.chat,view:v};
 }
 const send=(w,x)=>{if(w.readyState===1&&w.bufferedAmount<262144)w.send(JSON.stringify(x));};
-function broadcast(r){for(const w of listeners.get(r.code)||[])if(member(r,w.session)>=0)send(w,{type:'state',...view(r,w.session)});else w.close(1008,'room');}
+function broadcast(r){
+  for(const w of listeners.get(r.code)||[]){
+    if(member(r,w.session)>=0||canWatch(r,w.session))send(w,{type:'state',...view(r,w.session)});
+    else w.close(1008,'room');
+  }
+  if(r.mode==='online')broadcastLobby();
+}
 function renew(r){r.token=randomUUID();persist(r);broadcast(r);schedule(r);}
 function create(s,b){
   const online=b.mode==='online',local=b.mode==='local';if(online&&!s.user)fail('account',401);
@@ -154,22 +244,28 @@ function create(s,b){
   const people=local&&Array.isArray(b.people)?b.people.map(x=>clean(x,22)):[];
   if(local&&(people.length<2||people.length>4||people.some(x=>x.length===0)||new Set(people.map(x=>x.toLowerCase())).size!==people.length))fail('names');
   const r={code,host:s.id,mode:online?'online':local?'local':'solo',listed:online&&b.listed===true,title:clean(b.title,32)||`Stůl · ${s.name}`,phase:'lobby',bots,seats:local?people.map((n,i)=>i===0?{...seat(s,0),n}:{id:'local'+i,n,c:levels[i],account:false,bot:false}):[seat(s,0)],chat:[],token:randomUUID()};
-  rooms.set(code,r);persist(r);if(!online)start(r);return r;
+  rooms.set(code,r);persist(r);if(online)broadcastLobby();if(!online)start(r);return r;
 }
 function join(s,b){
-  if(!s.user)fail('account',401);
   const r=get(clean(b.code,12).toUpperCase());
   if(!r||r.mode!=='online')fail('room',404);
   if(member(r,s)>=0)return r;
+  if(b.watch){
+    if(!r.listed)fail('locked',403);
+    if(!r.watchers)r.watchers=new Set();
+    r.watchers.add(s.id);
+    return r;
+  }
+  if(!s.user)fail('account',401);
   if(r.phase!=='lobby'||r.seats.length+r.bots>=4)fail('full',409);
-  const i=levels.findIndex(c=>!r.seats.some(p=>p.c===c));r.seats.push(seat(s,i));renew(r);return r;
+  const i=levels.findIndex(c=>!r.seats.some(p=>p.c===c));r.seats.push(seat(s,i));pushEvent(r,`${s.name} se připojil ke stolu.`);renew(r);return r;
 }
 function start(r) {
   const humans=r.seats.filter(p=>!p.bot); if(humans.length+r.bots<2)fail('players',409);
   const colors=levels.filter(c=>!humans.some(p=>p.c===c));
   r.seats=[...humans,...Array.from({length:r.bots},(_,i)=>({id:'cpu'+i,n:`Počítač ${i+1}`,bot:true,c:colors[i]}))];
   r.match=randomUUID();r.game=new Game(r.seats.length,randomBytes(8).readBigInt64BE().toString());
-  r.phase='play';r.roll=null;r.award=null;r.finale=null;r.skip=false;r.i=0;renew(r);
+  r.phase='play';r.roll=null;r.award=null;r.salute=null;r.finale=null;r.skip=false;r.i=0;pushEvent(r,'Partie začala!');renew(r);
 }
 function finish(r,m) {
   r.phase='results';
@@ -183,9 +279,11 @@ function move(r,index,op,at) {
   const before=JSON.parse(r.game.state());
   if(!r.game.move(index,before.rev,op,at??-1))fail('move',409);
   const after=JSON.parse(r.game.state());
-  if(op==='roll')r.roll={id:++r.i,seed:randomInt(2147483647),from:before.dice,to:after.dice,held:before.dice.map((_,i)=>!!(before.mask&(1<<i))),ms:quick?20:1100,began:now()};
+  if(op==='roll'){r.salute=null;r.roll={id:++r.i,seed:randomInt(2147483647),from:before.dice,to:after.dice,held:before.dice.map((_,i)=>!!(before.mask&(1<<i))),ms:quick?20:1100,began:now()};}
   if(op==='score'){
-    r.award={id:++r.i,seat:index,row:at,pts:before.points[at],bonus:before.bonus,began:now()};
+    r.salute=null;
+    const upper=after.cards[index].bonus-before.cards[index].bonus;
+    r.award={id:++r.i,seat:index,row:at,pts:before.points[at],bonus:before.bonus,upper,began:now()};
     if(after.finished)finish(r,after);
   }
   renew(r);
@@ -194,46 +292,95 @@ function schedule(r){
   clearTimeout(r.timer);r.timer=null;
   if(r.phase!=='play'||!r.game)return;
   if(r.roll){
-    r.timer=setTimeout(()=>{r.roll=null;renew(r);},Math.max(10,r.roll.ms+r.roll.began-now()));
-  }else if(r.seats[JSON.parse(r.game.state()).active]?.bot){
     r.timer=setTimeout(()=>{
-      if(r.phase!=='play')return;
+      const rid=r.roll?.id;r.roll=null;
+      const m=r.game&&JSON.parse(r.game.state());
+      if(m?.five&&rid){const count=Math.max(1,m.fives||1);const tier=Math.min(3,count);r.salute={id:rid,count,tier,ms:1750+650*tier,began:now()};pushEvent(r,`${r.seats[m.active]?.n||'Hráč'} hodil ${count>1?count+'. ':''}Yahtzee!`);}
+      renew(r);
+    },Math.max(10,r.roll.ms+r.roll.began-now()));
+  }else if(r.vote){
+    return;
+  }else if(r.seats[JSON.parse(r.game.state()).active]?.bot){
+    const activeSeat=r.seats[JSON.parse(r.game.state()).active];
+    const saluteWait=r.salute?Math.max(0,r.salute.ms+r.salute.began-now()+250):0;
+    r.timer=setTimeout(()=>{
+      if(r.phase!=='play'||r.vote)return;
       try{
         const m=JSON.parse(r.game.state());
+        if(activeSeat?.dropped){
+          if(!m.rolls){move(r,m.active,'roll');return;}
+          const row=m.points.findIndex(x=>x!=null);
+          if(row>=0)move(r,m.active,'score',row);
+          return;
+        }
         if(!m.rolls){move(r,m.active,'roll');return;}
         const d=JSON.parse(r.game.bot());
         if(d.row>=0){move(r,m.active,'score',d.row);return;}
         if(d.mask!==m.mask&&!r.game.move(m.active,m.rev,'mask',d.mask))return;
         move(r,m.active,'roll');
       }catch(e){console.error('bot',e.message);}
-    },quick?12:510);
+    },quick||activeSeat?.dropped?12:Math.max(510,saluteWait));
   }
   r.timer?.unref();
 }
 function act(r,s,b) {
-  const idx=member(r,s);if(idx<0)fail('room',404);
+  const idx=member(r,s), watching=idx<0&&canWatch(r,s);
+  if(idx<0&&!watching)fail('room',404);
   const admin=s.id===r.host;
+  if(b.op==='react'){
+    if(r.mode!=='online')fail('move');
+    limited('react:'+s.id,1,3000);
+    const kind=['fire','luck','ice','laugh','clap','tension'].includes(b.kind)?b.kind:'';
+    if(!kind)fail('move');
+    const name=s.user?s.name:(clean(b.nick,22)||'Divák');
+    const msg={type:'react',id:randomUUID(),kind,n:name,spec:watching};
+    for(const w of listeners.get(r.code)||[])send(w,msg);
+    return;
+  }
   if(b.op==='chat'){
     if(r.mode!=='online')fail('chat');
     limited('chat:'+s.id,8,10000);
     const text=clean(b.text,280);if(!text)fail('chat');
-    r.chat=[...r.chat,{id:randomUUID(),n:s.name,text,at:now()}].slice(-60);
+    const name=s.user?s.name:(clean(b.nick,22)||'Divák');
+    r.chat=[...r.chat,{id:randomUUID(),n:name,text,at:now(),...(watching?{spec:true}:{})}].slice(-60);
     persist(r);broadcast(r);return;
   }
+  if(b.op==='sit'&&watching){
+    if(!s.user)fail('account',401);
+    if(r.phase!=='lobby'||r.seats.length+r.bots>=4)fail('full',409);
+    const i=levels.findIndex(c=>!r.seats.some(p=>p.c===c));r.seats.push(seat(s,i));renew(r);return;
+  }
+  if(watching)fail('forbidden',403);
   if(b.t!==r.token)fail('stale',409);
   if(['roll','hold','score'].includes(b.op)){
     if(r.phase!=='play'||r.roll)fail('move',409);
     if(b.op!=='roll'&&!Number.isInteger(b.at))fail('move');
     const acting=r.mode==='local'&&admin?JSON.parse(r.game.state()).active:idx;move(r,acting,b.op,b.at);return;
   }
+  if(b.op==='leavePlay'&&r.mode==='online'&&r.phase==='play'){
+    triggerPlayerLeft(r,idx);return;
+  }
+  if(b.op==='vote'&&r.vote&&!r.seats[idx]?.bot){
+    const choice=b.at===1?'alt':'bot';
+    r.vote.votes[s.id]=choice;
+    const eligible=r.seats.filter((p,i)=>i!==r.vote.seatIndex&&!p.bot&&!p.dropped);
+    if(eligible.every(p=>r.vote.votes[p.id]))resolveVote(r);
+    else broadcast(r);
+    return;
+  }
   if(b.op==='leave'&&r.phase==='lobby'){
+    const leftName=r.seats[idx]?.n||'Hráč';
     r.seats.splice(idx,1);
-    if(r.seats.length===0){rooms.delete(r.code);run('DELETE FROM rooms WHERE code=?',r.code);broadcast(r);return;}
+    if(r.seats.length===0){destroyRoom(r,'empty');return;}
     if(admin)r.host=r.seats[0].id;
+    pushEvent(r,`${leftName} opustil stůl.`);
     renew(r);return;
   }
   if(!admin)fail('forbidden',403);
   switch(b.op){
+    case 'cancelRoom':
+      if(r.mode!=='online')fail('move');
+      destroyRoom(r,'cancelled');return;
     case 'discard':
       if(r.mode==='online'||r.phase==='results')fail('move');
       clearTimeout(r.timer);r.seats=[];rooms.delete(r.code);run('DELETE FROM rooms WHERE code=?',r.code);broadcast(r);return;
@@ -243,7 +390,7 @@ function act(r,s,b) {
     case 'resume':if(r.phase!=='pause')fail('move');r.phase='play';break;
     case 'menu':case 'leaveDiscard':
       if(r.phase!=='results'&&r.phase!=='pause')fail('move');
-      r.phase='lobby';r.seats=r.seats.filter(p=>!p.bot);r.game=null;r.roll=null;r.award=null;r.finale=null;break;
+      r.phase='lobby';r.seats=r.seats.filter(p=>!p.bot);r.game=null;r.roll=null;r.award=null;r.salute=null;r.finale=null;break;
     case 'skip': if(r.phase!=='results')fail('move');r.skip=true;break;
     case 'rematch': if(r.phase!=='results')fail('move');start(r);return;
     default:fail('move');
@@ -262,11 +409,11 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'){
         if(path==='/api/hello'){
           if(!s){limited('guest:'+clientIP(req),60,60000);s=issue(res);}
-          return json(res,{account:s.user?{name:s.name,id:s.id}:null,rooms:lobbyList(s),hall:hall(s),profile:profile(s)});
+          return json(res,{account:s.user?{name:s.name,id:s.id}:null,rooms:lobbyList(s),lobbyChat:lobbyMessages(),hall:hall(s),profile:profile(s)});
         }
         if(path==='/api/state'){
           const r=get(new URL(req.url,'http://localhost').searchParams.get('code')||'');
-          if(member(r,s)<0)fail('room',404);
+          if(member(r,s)<0&&!canWatch(r,s))fail('room',404);
           return json(res,view(r,s));
         }
         fail('missing',404);
@@ -278,6 +425,8 @@ const server=http.createServer(async(req,res)=>{
       }
       if(!s)fail('session',401);
       if(path==='/api/logout'){revoke(s);issue(res);return json(res,{ok:true});}
+      if(path==='/api/lobby-chat'){addLobbyChat(s,b);return json(res,{ok:true});}
+      if(path==='/api/join'){limited('join:'+s.id,24,60000);limited('join-ip:'+clientIP(req),100,60000);}
       if(path==='/api/create'||path==='/api/join')return json(res,{code:(path==='/api/create'?create(s,b):join(s,b)).code});
       if(path==='/api/action'){
         limited('action:'+s.id,90,10000);
@@ -302,13 +451,39 @@ const server=http.createServer(async(req,res)=>{
 const ws=new WebSocketServer({noServer:true,maxPayload:1024});
 server.on('upgrade',(req,socket,head)=>{
   try{
-    const u=new URL(req.url,'http://localhost'),s=session(req),r=u.pathname==='/ws'?get(u.searchParams.get('code')||''):null;
-    if(req.headers.origin!==source(req)||member(r,s)<0)return socket.destroy();
+    const u=new URL(req.url,'http://localhost'),s=session(req);
+    if(req.headers.origin!==source(req)||!s||u.pathname!=='/ws')return socket.destroy();
+    if(u.searchParams.get('lobby')==='1'){
+      ws.handleUpgrade(req,socket,head,w=>{
+        w.session=s;w.alive=true;w.on('pong',()=>w.alive=true);w.on('error',()=>{});
+        if(lobbyListeners.size>=128){w.close(1008,'limit');return;}
+        lobbyListeners.add(w);
+        w.on('close',()=>lobbyListeners.delete(w));
+        send(w,{type:'lobby',rooms:lobbyList(s),chat:lobbyMessages()});
+      });
+      return;
+    }
+    const r=get(u.searchParams.get('code')||'');
+    if(member(r,s)<0&&!canWatch(r,s))return socket.destroy();
     ws.handleUpgrade(req,socket,head,w=>{
       w.session=s;w.alive=true;w.on('pong',()=>w.alive=true);w.on('error',()=>{});
       const set=listeners.get(r.code)||new Set();if(set.size>=16){w.close(1008,'limit');return;}
       set.add(w);listeners.set(r.code,set);
-      w.on('close',()=>{set.delete(w);if(!set.size)listeners.delete(r.code);broadcast(r);});
+      const isSpec=member(r,s)<0;
+      const specName=s.user?s.name:(clean(u.searchParams.get('nick')||'',22)||'Divák');
+      if(isSpec){pushEvent(r,`${specName} (Divák) začal sledovat hru.`);persist(r);}
+      const dk=r.code+':'+s.id;
+      if(disconnectTimers.has(dk)){clearTimeout(disconnectTimers.get(dk));disconnectTimers.delete(dk);}
+      w.on('close',()=>{
+        set.delete(w);if(!set.size)listeners.delete(r.code);
+        if(!rooms.has(r.code)||!r.seats.length)return;
+        const si=member(r,s);
+        if(si<0&&r.mode==='online'){pushEvent(r,`${specName} (Divák) přestal sledovat hru.`);persist(r);}
+        if(si>=0&&r.mode==='online'&&r.phase==='play'&&!r.seats[si]?.bot&&![...set].some(p=>p.session.id===s.id)){
+          disconnectTimers.set(dk,setTimeout(()=>{disconnectTimers.delete(dk);triggerPlayerLeft(r,si);},30000));
+        }
+        broadcast(r);
+      });
       w.on('message',raw=>{
         try{
           limited('ws:'+s.id,32,1000);const b=JSON.parse(raw);

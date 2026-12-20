@@ -32,3 +32,9 @@ Local data goes to the ignored `data/` directory, not into source control. To op
 The bundled preview is a real desktop-game screenshot. With `YAHTZEE_PUBLIC_URL` set, the server writes the full canonical and image URLs into the first HTML response. A static-only deployment can set `YAHTZEE_SHARE_URL=https://dice.example.net/` when running `npm run build` for the same result. Neither setting contacts any external service, and both are optional.
 
 This app uses local password accounts and private per-table chat. It does not provide email verification, password recovery, a public moderation console, or automatic account deletion. Plan operations and moderation before allowing untrusted public signups. This does not affect local guest play.
+
+## Upgrading an existing installation
+
+Back up the server data directory before updating. Keep the public origin and path stable so existing cookies and installed web apps keep their saved state; do not clear browser data. The lobby update adds a SQLite table on startup, without replacing existing accounts, rooms or records. It adds a shared lobby chat (including guest posts), public-room spectators and reactions. Treat messages in public rooms and lobby chat as public to that installation. Locked tables keep their invite code out of the public roster.
+
+For guests and pass-and-play, game saves, local records and the audio preference stay in the browser. After an update, load once while online to let the new offline bundle finish caching before testing an offline restart.

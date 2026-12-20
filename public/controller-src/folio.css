@@ -54,6 +54,7 @@ button.person{
   background:var(--grain),linear-gradient(167deg,#81140d,#44060e 50%,#340809);
   border-radius:10px;
   box-shadow:0 0 0 3px #4e0e0a,0 5px 22px 4px #17020899;
+  outline:none;
   overscroll-behavior:contain;
 }
 .detail[open]{display:flex;flex-direction:column;overflow:hidden}

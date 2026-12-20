@@ -11,6 +11,7 @@ export class Sheet {
   constructor(id:string,private readonly changed:()=>void) {
     this.title.id=id
     this.root.setAttribute('aria-labelledby',id)
+    this.root.tabIndex=-1
     const head=el('header','detail-head')
     head.append(this.title,this.cancel)
     this.root.append(head,this.body)
@@ -24,7 +25,8 @@ export class Sheet {
     if(!this.open){
       this.before=document.activeElement instanceof HTMLElement?document.activeElement:undefined
       this.root.showModal()
-      this.cancel.focus({preventScroll:true})
+      // WebKit rings a button that the page focuses itself, also after a tap: the sheet takes the focus, not its button
+      this.root.focus({preventScroll:true})
       this.changed()
     }
     this.body.scrollTop=0

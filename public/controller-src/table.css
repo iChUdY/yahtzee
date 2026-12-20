@@ -4,12 +4,13 @@
   height:100%;width:min(100%,660px);margin:auto;
   display:grid;position:relative;
   grid-template-areas:'tray' 'boxes' 'caster' 'message' 'toolbar';
-  grid-template-rows:minmax(146px,1.66fr) minmax(168px,1.72fr) minmax(64px,.85fr) auto 48px;
-  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  grid-template-rows:minmax(146px,1.66fr) minmax(168px,1.72fr) minmax(64px,.85fr) auto auto;
+  overflow:hidden;overscroll-behavior:none;
   isolation:isolate;
 }
 .surface {
   grid-area:tray;position:relative;
+  padding-top:env(safe-area-inset-top);
   display:grid;grid-template-rows:48px minmax(0,1fr);
   isolation:isolate
 }
@@ -203,10 +204,13 @@ button.cup {
 .footer {
   grid-area:toolbar;
   display:flex;
-  background:linear-gradient(180deg,#efe8de,#fffefa 42%,#eee5d9 86%,#d1c6b8);
+  min-height:48px;
+  padding-bottom:max(10px,env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,#efe8de,#fffefa 38%,#eee5d9 82%,#d8cfc2);
   color:#422012;
   border-bottom:1px solid #744b25
 }
+.footer .foot{min-height:46px}
 .foot + .foot{border-left:1px solid #bdaf9b}
 @media (orientation:landscape) and (min-width:480px) {
   .table {
