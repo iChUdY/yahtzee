@@ -1,0 +1,122 @@
+@import '@milionar/game-sdk/base.css';
+@import './table.css';
+@import './folio.css';
+
+:root {
+  --leather: radial-gradient(ellipse at 51% 0%, #a62817cf, transparent 72%),
+    radial-gradient(ellipse at 77% 67%,#703323b0,transparent 58%),
+    linear-gradient(160deg, #481517, #741e15 47%, #3b1414 86%);
+  --red:linear-gradient(180deg, #7d1716, #50030d 39%, #36020b 54%, #50030a);
+  --honey:linear-gradient(180deg, #fcbe4a, #ef991f 18%, #ffe6a5 70%, #fff8cc 83%, #f6b132);
+  --mahogany:#3b1407;
+  --gold:#ffeaa5;
+  color:#fff5da;
+  font:700 16px/1.16 -apple-system, system-ui, sans-serif;
+  background:#230c11;
+  font-variant-numeric:tabular-nums;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+  -webkit-font-smoothing:antialiased
+}
+html,body,#app {width:100%;height:100%;min-height:0;max-width:none;padding:0;overflow:hidden}
+body {background:var(--grain),var(--leather);touch-action:pan-x pan-y}
+button {
+  display:block;position:relative;
+  margin:0;padding:0;
+  color:inherit;background:transparent;
+  font:inherit;line-height:1.13;
+  border:none;border-radius:4px;
+  min-height:48px;min-width:0;
+  opacity:1;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  text-shadow:inherit;
+  user-select:none;
+  transition:filter .15s,background-color .15s;
+}
+button:disabled {opacity:1;cursor:default}
+button:active:not(:disabled) {transform:none;filter:brightness(.86)}
+button:focus-visible {outline:3px solid #fff;outline-offset:-3px;z-index:2}
+button svg {pointer-events:none}
+#app[data-busy] button {cursor:wait}
+#app[data-busy] .gold,#app[data-busy] .cup {filter:saturate(.6)}
+h1,h2,p {margin:0}
+::selection {background:transparent}
+.gold,.secondary,.step {
+  border-radius:9px;padding:8px;
+  box-shadow:inset 0 1px 1px #fff2ae,0 2px 3px #210504aa;
+  font-size:clamp(15px,4.6vw,19px);
+  text-align:center;
+}
+.gold {
+  color:var(--mahogany);background:var(--honey);
+  border:1px solid #572104;
+  text-shadow:0 1px #ffefb3;
+}
+.secondary,.step {
+  color:#fff0d3;background:var(--red);
+  border:1px solid #e8ab57;
+  text-shadow:0 1px 1px #180108
+}
+button:is(.gold,.step,.secondary):disabled{filter:grayscale(.52) brightness(.65)}
+.announcement,.prize {
+  padding:10px 12px;color:#fff4be;z-index:4;
+  text-shadow:0 1px #3a0803;font-size:clamp(14px,4vw,18px);
+  border:1px solid #ffe6a2;border-radius:8px;
+  position:absolute;bottom:2px;left:50%;transform:translateX(-50%);
+  box-shadow:0 3px 12px #280003a0;
+  pointer-events:none;max-width:96%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;
+  background:var(--red)
+}
+.announcement{
+  position:fixed;bottom:54px;white-space:normal;
+  text-align:center;width:max-content
+}
+.prize {animation:prize 1.6s ease-out both}
+@keyframes prize {
+  from{transform:translate(-50%,10px);opacity:0}
+  15%,78%{transform:translate(-50%,-6px);opacity:1}
+  to{transform:translate(-50%,-24px);opacity:0}
+}
+.avatar {
+  position:relative;display:grid;place-items:center;
+  height:44px;width:44px;font-size:26px;
+  border-radius:50%;overflow:hidden;
+  border:2px solid #ffd57f;
+  box-shadow:0 1px 2px #190706, inset 0 0 8px #2c1309;
+  background:radial-gradient(circle at 34% 26%,#fff5ba55,#41100255),var(--seat);
+  color:#fff8df;text-shadow:0 2px 2px #39110b;
+}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+.phone-menu-wrap { flex: 1 1 auto; min-block-size: 0; inline-size: 100%; block-size: 100%; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
+.phone-menu-card { margin: 0 auto; max-inline-size: 32rem; border: 1px solid #ba9e5e; border-radius: 20px; padding: 14px; background: #182f28; color: #f7e5b3; }
+.phone-menu-card h2 { margin: 0 0 10px; font-size: 1.35rem; }
+.phone-menu-card p { white-space: pre-line; }
+.phone-menu-card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+.phone-menu-card button { display: flex; align-items: center; gap: 10px; min-block-size: 44px; inline-size: 100%; padding: 8px 12px; text-align: left; border: 1px solid #ba9e5e; border-radius: 10px; background: #274436; color: #f7e5b3; }
+.phone-menu-card button [data-value] { margin-inline-start: auto; }
+.phone-menu-card button:focus-visible { outline: 2px solid #f7e5b3; outline-offset: -2px; }
+.phone-menu-card button[data-danger] { border-color: #ef887f; }
+.phone-menu-icon { display:inline-grid; place-items:center; inline-size:1.25em; block-size:1.25em; flex:none; vertical-align:middle; }
+.phone-menu-icon svg { inline-size:100%; block-size:100%; }
+.folio-actions button { display:flex; align-items:center; justify-content:center; gap:.45em; }
+
+/* Keep the phone-only control in the existing toolbar, never over the cup or pause. */
+.footer button.phone-sound {
+  display:grid;place-items:center;flex:0 0 48px;
+  min-width:48px;min-height:44px;
+  margin-inline-start:auto;border-inline-start:1px solid #bdaf9b;
+  color:#644237;
+}
+.phone-sound svg {width:23px;height:23px}
+.phone-sound[aria-checked=false] .sound-waves,
+.phone-sound[aria-checked=true] .sound-mute {display:none}
+.footer button.phone-sound[aria-checked=true] {color:#61230f;background:#e6d2b1}
+.footer button.phone-sound:focus-visible {outline-color:#602d1a}
+.footer button.phone-sound:disabled {color:#846c63}
+.footer > button.foot:not(.phone-sound) {
+  flex:1 1 0;min-width:0;padding-inline:4px;
+  font-size:clamp(13px,3.8vw,16px);
+}

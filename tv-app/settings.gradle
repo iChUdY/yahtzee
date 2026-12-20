@@ -1,0 +1,21 @@
+pluginManagement {
+    plugins {
+        id 'com.android.application' version '9.5.1'
+        id 'com.android.library' version '9.5.1'
+    }
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = 'dice-table-gamecenter'
+include ':json-jvm', ':plugins:yahtzee-logic'
+project(':plugins').projectDir = file('repos')
+project(':plugins:yahtzee-logic').projectDir = file('repos/games/yahtzee/logic')
+if (startParameter.projectProperties.get('android') == 'true') {
+    rootProject.buildFileName = 'build-android.gradle'
+    include ':plugin-api', ':plugins:game-sdk', ':plugins:yahtzee'
+    project(':plugins:game-sdk').projectDir = file('repos/shared/game-sdk')
+    project(':plugins:yahtzee').projectDir = file('repos/games/yahtzee')
+}

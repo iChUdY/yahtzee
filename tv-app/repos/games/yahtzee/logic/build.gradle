@@ -1,0 +1,7 @@
+plugins { id 'org.jetbrains.kotlin.jvm' }
+apply from: rootProject.file('gradle/jvm.gradle')
+
+dependencies {
+    compileOnly project(':json-jvm')
+    testImplementation project(':json-jvm')
+}

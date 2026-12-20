@@ -1,0 +1,17 @@
+{
+  "name": "dice-table-gamecenter",
+  "private": true,
+  "version": "1.0.22",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/tv-app/game-controller.mjs tv-app/repos/games/yahtzee dist/controller",
+    "test": "node --test tv-app/repos/games/yahtzee/tests/*.test.mjs",
+    "verify:foley": "node tv-app/repos/games/yahtzee/art/foley.mjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.64.1",
+    "pngjs": "5.0.0"
+  }
+}

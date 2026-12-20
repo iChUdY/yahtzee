@@ -1,0 +1,10 @@
+.DS_Store
+.idea/
+.gradle/
+.kotlin/
+local.properties
+build/
+node_modules/
+dist/
+__pycache__/
+.venv/
