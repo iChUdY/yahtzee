@@ -1,2 +1,0 @@
--keep class cz.milionar.game.yahtzee.Entry { public *; }
--dontwarn cz.milionar.plugin.**

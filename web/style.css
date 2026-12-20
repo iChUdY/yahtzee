@@ -1,0 +1,104 @@
+:root{color-scheme:dark;--cream:#fff0d3;--gold:#ffdc9d;--ink:#300e0a;--line:#d9a16a;--shade:#230f13;--glass:#311320ef;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--cream);background:var(--shade);font-synthesis:none}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+button,input,select{font:inherit}
+button{cursor:pointer;min-height:48px;background:linear-gradient(180deg,#5d2230,#33121e);color:var(--cream);border:1.5px solid #c9945c;border-radius:16px;padding:.65rem 1.15rem;font-weight:700;transition:transform .12s ease,filter .12s ease,border-color .12s ease}
+button:hover:not(:disabled){filter:brightness(1.16);border-color:#ffdf98}
+button:active:not(:disabled){transform:scale(.985)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2.5px solid #ffdf98;outline-offset:3px}
+button.primary{color:#2d120b;background:linear-gradient(180deg,#ffe8a9,#e3a64f);border-color:#fff0c2;box-shadow:0 6px 20px #00000045}
+input,select{width:100%;min-height:48px;padding:.7rem .85rem;border:1.5px solid #b98456;background:#240f17;color:#fff;border-radius:12px}
+label{display:grid;gap:.4rem;font-size:.95rem;font-weight:600;color:#f5dfc6}
+h1,h2,h3,p{margin:0}
+h1{font:800 clamp(2.8rem,5.6vw,6.2rem)/.96 system-ui,-apple-system,sans-serif;color:#ffdc9d;letter-spacing:-.025em;text-shadow:0 4px 18px #14060acc}
+h2{font:700 clamp(1.5rem,2.8vw,2.4rem)/1.1 system-ui,-apple-system,sans-serif;color:#ffd998}
+h3{font:700 1.15rem system-ui,-apple-system,sans-serif;color:#ffd998}
+.kicker{color:#f4c778;text-transform:uppercase;letter-spacing:.22em;font-size:.75rem;font-weight:800}
+.muted{color:#eadccb;line-height:1.5}
+
+#stage{min-height:100vh;min-height:100dvh;background:var(--shade);position:relative}
+#stage.in-room{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+#stage.fullscreen-game{grid-template-rows:minmax(0,1fr)}
+#stage.fullscreen-game #bar{display:none}
+
+/* Floating top bar on menu & lobby (matches TV clean look without stealing game viewport) */
+#bar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;gap:.5rem;padding:max(10px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 10px max(18px,env(safe-area-inset-left));background:linear-gradient(180deg,#1a090ee0,#1a090e00);pointer-events:none}
+#bar>*{pointer-events:auto}
+#bar button{min-height:38px;font-size:.84rem;padding:.4rem .8rem;border-radius:999px;background:#2e121dcf;border:1px solid #d9a16a99;backdrop-filter:blur(10px)}
+#bar .brand{font-weight:800;letter-spacing:.14em;background:none;border:0;color:#ffe1a3;padding-inline:.35rem;backdrop-filter:none}
+#crumb{font-size:.84rem;color:#eadccb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#identity{margin-left:auto;font-size:.84rem;color:#ffdc9d;font-weight:600;max-width:22vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+#screen{min-width:0;height:100%;outline:none}
+.in-room #screen{height:100%;overflow:hidden}
+.in-room .controller{width:100%;height:100%;border:0;display:block;background:#280d17}
+
+/* TV Menu / Lobby Hero (1:1 TableLobby.kt + Yahtzee.xml) */
+.hero{min-height:100vh;min-height:100dvh;padding:clamp(4.5rem,7vh,6.5rem) clamp(1.5rem,5.2vw,6.2rem) max(2rem,env(safe-area-inset-bottom));display:grid;align-content:center;justify-items:start;gap:1.6rem;background:linear-gradient(90deg,#220c11e8 0%,#220c11bb 26%,#00000015 57%,#00000052 100%),url(assets/art/menu_hero.webp) center/cover no-repeat,#230f13}
+.hero .intro{display:grid;gap:.65rem;max-width:44rem}
+.intro .muted{font-size:clamp(1rem,1.55vw,1.35rem);max-width:42ch;text-shadow:0 2px 10px #000000b8}
+
+/* TV-style vertical menu list (Yahtzee.xml main list: 580px wide, 68-76px tall glass rows) */
+.menu-rows{display:grid;gap:10px;width:min(100%,520px)}
+.menu-rows button{min-height:64px;border-radius:18px;font-size:clamp(1.05rem,1.45vw,1.28rem);text-align:left;padding:.85rem 1.4rem;background:linear-gradient(180deg,#441b29eb,#2a101aeb);border:2px solid #d9a16a99;box-shadow:0 8px 24px #0e040880;backdrop-filter:blur(12px)}
+.menu-rows button.primary{color:#2d120b;background:linear-gradient(180deg,#ffeaad,#e0a047);border-color:#fff2c6}
+.menu-rows button:hover:not(:disabled){border-color:#ffdf98;transform:translateX(4px)}
+
+/* TV-style frosted burgundy glass panel (Yahtzee.xml setup / pause / records) */
+.panel{display:grid;gap:1.1rem;padding:clamp(1.35rem,3vw,2.4rem);width:min(100%,42rem);margin:0;border:2px solid #d9a16aec;border-radius:32px;background:#311320f0;box-shadow:0 1.4rem 4rem #0d0407b0;backdrop-filter:blur(18px)}
+.actions{display:flex;gap:.65rem;flex-wrap:wrap}
+.actions>button{flex:1 1 9rem}
+.stack,form{display:grid;gap:.75rem}
+.choice{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.7rem}
+.checkbox{display:flex;align-items:center;gap:.55rem}
+.checkbox input{width:1.2rem;min-height:1.2rem;accent-color:#e5ad61}
+.rooms,.people,.history{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
+.rooms li,.people li,.history li{border:1px solid #d9a16a55;border-radius:14px;padding:.65rem .85rem;background:#1f0c14b8;display:flex;justify-content:space-between;align-items:center;gap:.6rem;overflow-wrap:anywhere}
+.code{font:800 clamp(1.55rem,4vw,2.5rem)/1.15 ui-monospace,monospace;letter-spacing:.14em;color:#ffe2a0}
+
+/* 1:1 TV Canvas Stage (Desktop & Tablet) */
+.tv-stage{position:relative;width:100%;height:100%;overflow:hidden;background:#1c2d42;user-select:none;-webkit-user-select:none}
+.tv-canvas{display:block;width:100%;height:100%}
+.tv-overlay{position:absolute;inset:0;pointer-events:none}
+.tv-ledger-overlay{position:absolute;inset:0;pointer-events:none}
+.tv-hit{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;margin:0;min-height:0;border-radius:10px;cursor:pointer;color:transparent}
+.tv-hit:hover:not(:disabled){filter:none;border-color:transparent;transform:none}
+.tv-hit:active:not(:disabled){transform:none}
+.tv-hit:disabled{cursor:default;opacity:1}
+.tv-hit:focus-visible{outline:2px solid #ffdf98;outline-offset:2px}
+.tv-hit-cup{cursor:grab;touch-action:none}
+.tv-hit-cup:active{cursor:grabbing}
+
+/* Results iframe on desktop */
+.tv-result{height:100%;position:relative;background:linear-gradient(#0a0a16c4,#0a0a16c4),url(assets/art/winter.webp) center/cover}
+.result-frame{max-width:960px;width:100%;height:100%;min-height:0;margin:auto;display:block;border:0}
+
+/* Chat drawer */
+#chat{position:fixed;z-index:18;inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) auto;width:min(410px,calc(100% - 28px));height:min(525px,calc(100% - 80px));display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#311320f5;border:2px solid #d9a16a;border-radius:22px;box-shadow:0 16px 36px #0d0509d8;padding:.85rem;backdrop-filter:blur(14px)}
+#chat header{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#messages{list-style:none;margin:.5rem 0;padding:.35rem;overflow:auto;overscroll-behavior:contain}
+#messages li{padding:.35rem;overflow-wrap:anywhere}
+#messages strong{color:var(--gold);margin-right:.5rem}
+#chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
+
+#notice{position:fixed;z-index:20;bottom:max(1.2rem,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border:1.5px solid #e1b979;background:#381520f2;border-radius:14px;text-align:center;padding:.7rem 1.2rem;max-width:calc(100% - 2rem);width:max-content;box-shadow:0 8px 24px #00000080}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* TV Pause & Handoff Dialogs */
+dialog{padding:0;border:0;border-radius:34px;background:transparent;color:inherit;max-width:calc(100% - 2rem)}
+dialog::backdrop{background:#0f080a99;backdrop-filter:blur(4px)}
+.tv-pause-panel{width:min(460px,90vw);text-align:center}
+.tv-pause-panel button{width:100%;min-height:56px;border-radius:18px;font-size:1.05rem}
+.handoff .panel{text-align:center;width:min(28rem,90vw)}
+
+@media(max-width:699px){
+  .hero{align-content:end;padding:4.5rem 1.15rem max(1.5rem,env(safe-area-inset-bottom));background:linear-gradient(0deg,#230f13 18%,#230f13e6 52%,#230f1340 100%),url(assets/art/menu_hero.webp) 62% top/auto 56vh no-repeat,#230f13}
+  .panel{padding:1.2rem;border-radius:24px}
+  .menu-rows button{min-height:56px}
+  #bar{gap:.35rem;padding:max(8px,env(safe-area-inset-top)) 10px 8px}
+  #bar button{font-size:.76rem;padding:.35rem .65rem}
+  #crumb{font-size:.74rem}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}

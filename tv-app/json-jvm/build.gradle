@@ -1,8 +1,0 @@
-// Android's own org.json (AOSP libcore, Apache 2.0) for the JVM builds of the TV app's plain modules: the account
-// simulator's device and the JVM tests then keep the keys' order and the platform's rules exactly as the TV does.
-// The 2013 build on Maven (android-json) still used a HashMap. Never part of an APK (the platform has org.json).
-plugins { id 'java-library' }
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}

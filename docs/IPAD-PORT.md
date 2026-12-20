@@ -1,46 +1,49 @@
-# iPad port implementation guide
+# Port the web game to iPadOS and iOS
 
-## 1. Hardware and UX target
+Start from this repository's `main`: it is the web game running at [Yahtzee on HUB](https://hosting.pilsfree.net/chudy/yahtzee/), exported from Projector commit `b4c9c75`. The old `v1.0.22` tag is an earlier Android GameCenter export, not the starting point for the Apple port. **No Xcode project or Apple binary exists in this snapshot.**
 
-Build a standalone offline iPad app, first in landscape, using the large winter table and visible score ledger of the TV game but with the phone's tactile gestures. Use the included art on the menu and the snow scene on the table. Give the cup and five dice a stable home on the felt, keep the current player visible, and use the ledger for both score previews and final choices. On smaller/portrait windows adapt the layout without cropping the ledger or shifting rows. Use touch targets of at least 44 points and support Reduce Motion, VoiceOver, and a one-tap alternative to every swipe.
+## Pick a path
 
-1. Main menu → New game / Continue / How to play / audio.
-2. Set up 1–4 seats. Support solo, pass-and-play and AI, using the same scorer even for bots. No TV pairing, GameCenter login or LAN connection is required for a standalone port.
-3. Touch and shake the cup, or tap the equivalent roll control. Roll with a short readable arc and staggered tumbles; selected dice stay put. Tap dice to hold/release. Show remaining rolls.
-4. After settling, display points in the available ledger rows. Zero is a legal scratch, not a disabled row. Selecting a valid row commits once and passes to the next seat. At the end, show ranking and all tied winners.
-5. Keep pause, resume, save/restore and touch audio independent. Returning from a system interruption should clear any transient drag or shake, never grant another roll.
-
-## 2. State and rules: port first, animate second
-
-Use a Swift value type/actor reducer or equivalent. Keep an immutable `Match` value separate from views and animation. Seed newly started matches with system randomness; use the existing deterministic `DiceStream` only within the match. For bit-for-bit parity in Swift, use `UInt64(bitPattern: seed)`, wrapping adds/multiplies and unsigned shifts. Keep random state private. Rejected actions and hold edits consume no randomness. The renderer must **never** infer a result from a physics bounce.
-
-| Source | What to port |
+| Goal | Approach |
 | --- | --- |
-| `logic/.../Match.kt` | Active seat, turn and round, dice, revision checks, absolute five-bit hold mask, max three throws, tie detection, save schema |
-| `logic/.../ScoreCard.kt` | Row IDs, scoring, the threshold of 63 for +35, small/large straights, Joker priority and the +100 extra-five-of-a-kind rule |
-| `logic/.../Bot.kt` | Deterministic recommendations given the same state and options |
-| `logic/src/test/` | Wrong-seat/stale actions, 32 hold masks, exhaustive 7,776 ordered rolls, legal zero vs unavailable, Joker, bonus thresholds, JSON validation and complete seeded bot games |
+| Internal prototype that looks like the live game immediately | Universal SwiftUI shell containing [WKWebView](https://developer.apple.com/documentation/webkit/wkwebview), loading the exact HTTPS game URL. Keep the primary and controller frame on the same origin. Keep a persistent website data store and test login and reconnect. |
+| A standalone iPad/iPhone game | Universal SwiftUI app with a local rules engine for offline modes, native lifecycle and audio, and a client of the existing HUB server for online rooms. Reuse the web canvas and artwork initially if desired, then port the surfaces rather than changing the rules. |
 
-Stable row IDs: 0–5 ones through sixes; 6 three of a kind; 7 four of a kind; 8 full house; 9 small straight; 10 large straight; 11 five of a kind; 12 chance. UI order may differ (e.g. the shipped phone displays chance before five of a kind). Never change storage IDs to sort rows. In the engine, `-1` is unavailable or unscored; in the presentation projection that becomes `null`. Treat suggestions as read-only when viewing another seat.
+**Recommendation:** use the prototype to compare against the reference on real screens, but build the standalone version for distribution. A remote-only wrapper is not a robust App Store plan. It also offers no true offline play: **the current web guest and pass-and-play games both use the server**, even though they need no account.
 
-Persist a verified atomic snapshot after accepted changes; `Match.toJson()` is the format reference. Version 1 stores RNG as a **decimal string representing a signed 64-bit value**, not a JSON float. Round and active seat are derived from used rows. Keep UI preferences and transient pose out of the match save. If compatibility with old saves matters, test decoding real snapshots before promising it.
+## Code map
 
-## 3. Rendering and sound map
+- `engine/src/main/kotlin/cz/milionar/game/yahtzee/logic/`: deterministic match rules, scoring, bot, accumulated statistics, luck, titles and profile/record logic. `Engine.kt` exports the JS-facing reducer and projection; `org/json/Compat.kt` is a JS adapter, not portable Kotlin. For shared Kotlin/Native, extract platform-neutral types and replace JSON with a cross-platform codec. Alternatively port the same reducers to Swift and prove parity with fixed vectors. Do not fork the online scorer.
+- `web/tv/`: wide-screen Canvas port of the Android TV renderer. Start with `stage.ts` (layout and hit targets), `motion.ts` (throws, hold wells and cup), `dice.ts`, `ledger.ts` and `craft.ts`. Preserve the reference positions and aspect ratios; on iPad in portrait or Split View, use a compact layout when width forces it.
+- `public/controller-src/`: phone view source. `gesture.ts` owns the cup gesture; `rack.ts` and `cube.ts` handle dice and holds; `detail.ts`, `hall.ts`, `finale.ts`, `pad.ts`, `podium.ts` and `mark.ts` define the score table, record view and timed finale. The web shell connects it through a same-origin iframe and MessagePort. A native UI does not need the iframe or GameCenter bridge.
+- `public/assets/`: winter scene, hero, title emblems, three rendered Ogg tracks and WAV cues. Bundle the game art and sound. For native playback, convert Ogg masters to lossless PCM CAF as a build step or use a vetted decoder; confirm the loop seam and audio focus on device. No original 2010 binaries, captured frames or review audio are in this repository.
+- `reference/`: historical Android TV code, layout, translations and provenance. This is a visual/behavior reference, not a second runtime or something to publish as an app.
+- `tests/`: rules and saved-state parity, real browser controls/finale, four-seat integration and restart persistence. Start by running these in the cloned repository.
 
-- `TvTable.kt`, `TvCraft.kt`, `TvLedger.kt`: geometry, felt/tray, winter scene, score hierarchy and colors. Read `ui/xml/Yahtzee.xml` for the TV menu order and the matching strings in `i18n/`.
-- `TvMotion.kt`, `TvDice.kt`, `TvCupMotion.kt`: deterministic staggered floor/screen projection and cup motion. SwiftUI Canvas or a lightweight SceneKit/Metal implementation can render this; use `TvMotionTest.kt` to preserve trajectories and settling invariants. Derive positions from monotonic elapsed time, not frame count. During roll, display the event's from/to/held fields, then settle to the already committed faces.
-- `web/gesture.ts`, `rack.ts`, `cube.ts`: touch pickup, shake/release and hold interactions. Cancel a cut-off gesture cleanly. `web/pages.ts` and `main.ts` show score previews, inspect-player view, and menu/results flow. `TableMatch.kt` is the state-to-view reference; `Entry.kt` wires to GameCenter and is not a dependency your Swift app needs.
-- `TableSound.kt` and `web/sound.ts`: cue routing, local sound preference and cleanup. The TV sequences throw at launch, impact about 240 ms and settle about 680 ms later. Tie those to the same animation clock and stop pending cues on pause/cancel. The original phone starts with sound off; for a single iPad use separate music/effects controls, without double-playing TV and phone cues.
-- Swift's platform playback need not decode Vorbis natively: transcode the included Ogg masters to lossless PCM CAF for exact loop timing, or use a vetted Vorbis decoder. Use the effect WAVs directly. Test seamless loops and interruptions.
+## First playable Apple build
 
-## 4. If you reuse the browser UI temporarily
+1. **One universal target.** iPad: TV-style winter table, score ledger, visible seats and pause, preserving proportions. iPhone: the compact finger-first view. Pick the layout from available size, not the model name. Respect safe areas, orientation changes, keyboard and Split View without moving the selected score row.
+2. **Local game without an account or connection.** Solo versus 1–3 bots and 2–4-player pass-and-play. Pass the device with an explicit next-player screen and no accidental input; keep match state through an interruption. Persist the engine state and preferences separately, and keep the RNG's 64-bit state as a decimal string in JSON.
+3. **Touch and timing.** Use shake/drag/release on the cup, plus tap-to-roll and VoiceOver actions. Support holding individual dice and legal zero scores. Decide the dice in the reducer first; the animation is only presentation. Keep animation on a monotonic clock and never rerequest a roll on app foregrounding. Include Reduce Motion, scalable type and independent audio preferences.
+4. **Finale.** Respect the last score's settle, scorepad count-up/reorder, podium, titles, detailed stats and rematch. The original marks are in `public/controller-src/mark.ts`. Ties share rank. Treat score preview as read-only when watching another player's turn.
 
-Keep the existing `MessageChannel` contract (`web/bridge.ts` under the shared SDK) or write a local adapter, never mock scoring. The browser test fixtures are good examples of attach → ready → view and action → ack. `TableMatch.snapshot()` is the authoritative projection: `scorePreview` is public, `me.eligible` and roll/hold capabilities are role-scoped, `t` identifies the turn/interaction, and `roll` is presentation data. `TableMatch.move()` and `Entry.kt` define accepted actions and errors. A local Swift implementation can eliminate the transport completely. If adding remote play later, authenticate the device/seat, reject stale duplicate input, and keep private saves and seeds off the wire.
+## Adding online without a second backend
 
-## 5. Acceptance checklist
+Use the stage host configured by the developer, or the user's live endpoint for permitted testing. Keep all URLs relative to the application base, including WebSocket connections. The live base is `https://hosting.pilsfree.net/chudy/yahtzee/`.
 
-- Complete solo and 4-seat matches including bots and a tie; compare scoring with the Kotlin reference.
-- Restore between throws and turns, including held dice; verify no duplicate bonus or extra roll.
-- Test cancelled cup gesture, very fast double tap and backgrounding during a roll; the final faces must be identical.
-- Verify precision touch, large/compact landscape and portrait, Split View, safe areas, and Reduce Motion. The menu, score ledger and pause controls must remain reachable.
-- Test music and FX mute separately and the loop through pause/return. Confirm that at each stage players can see whose turn it is and what the next action is.
+| Endpoint | Contract reference |
+| --- | --- |
+| GET `api/hello` | Starts a guest session; returns account, public rooms, records and profile. |
+| POST `api/register`, `api/login`, `api/logout` | Session cookie, not a bearer token in the URL or on-device plaintext credential store. |
+| POST `api/create`, `api/join` | Creates or reopens the table by room code. Supports online, guest bot play and local pass-and-play in the current web runtime. |
+| GET `api/state?code=…`, WebSocket `ws?code=…` | Initial/reconnect snapshot and subsequent events. Subscribe again on reconnect; stale projections are not proof that a command succeeded. |
+| POST `api/action` | Server-validated actions, including chat and authorized controls. Use the current `view.t` for game actions; a rejection requires a refreshed view, not an optimistic score. |
+
+`server/main.mjs` defines the request bodies and tests show example calls. The browser uses same-origin JSON POST, cookie sessions and WebSocket Origin validation. For a native move to [URLSessionWebSocketTask](https://developer.apple.com/documentation/foundation/urlsessionwebsockettask), define and test explicit native authentication and session handling with the server, or keep those operations inside the trusted WKWebView origin during prototyping. **Do not remove the browser origin checks or expose private match seeds to make the port work.** Online stays server-authoritative; offline local statistics should not silently become ranked online scores.
+
+## Device and distribution checklist
+
+- Complete solo and four-person pass-and-play offline. Compare a fixed seed, all 13 score rows, held dice and ties to the Kotlin reference.
+- Compare iPad landscape and compact/portrait and iPhone portrait with the live web reference. Check safe areas, focus, haptics, audio interruptions, background/foreground, reconnect, blocked illegal input and no duplicate scores. Run at least one full game through animated results on each device class.
+- For an online build, test two independent accounts, reconnect mid-roll, lobby and game chat, access from a private invite, and stats on a second device. Do not rely on browser mocks alone.
+- Before App Store submission, review [Apple's App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/): 4.2 (minimum functionality), 1.2 (user-generated content/chat), and 5.1.1 (privacy and account deletion when the app offers account creation). Chat reporting, blocking, moderation and full account deletion are not delivered by this snapshot; implement and retest them before enabling those services in an App Store build. Use original branding and verify permissions before publishing a name, art or audio under your own listing. A WKWebView shell is not a guarantee of acceptance.

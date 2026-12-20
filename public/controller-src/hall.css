@@ -1,0 +1,39 @@
+/* This TV's records (hall.ts) on the same paper as the score card. One height, so tabs and profiles never jump. */
+.hall[open] {height:min(94vh,720px);height:min(94dvh,720px)}
+.hall .paper {flex:1;display:flex;flex-direction:column}
+.hall .paper > * {flex:none}
+.two {--seat:#a3261b}
+.two button.inspect-tab {flex:1;max-width:none;min-height:44px;font-size:16px}
+.hall-scope {padding:9px 12px 7px;text-align:center;font-size:13px;font-weight:600;color:#7b4a22}
+.hall-top,.hall-players,.hall-titles {list-style:none;margin:0;padding:0}
+.hall-top li,button.hall-player {
+  display:grid;width:100%;align-items:center;column-gap:11px;text-align:left;
+  padding:7px 12px;min-height:56px
+}
+.hall-top li {grid-template-columns:24px auto minmax(0,1fr) auto;border-top:1px solid #ad6d3666}
+button.hall-player {grid-template-columns:auto minmax(0,1fr) auto 15px;border-radius:0}
+.hall-players > li + li {border-top:1px solid #ad6d3666}
+.mine {background:#ffd97399}
+.paper .face {--size:38px}
+.hall-name {display:grid;gap:2px;min-width:0}
+.hall-name strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.hall-name small {font-size:12.5px;font-weight:600;color:#7b4a22}
+.hall-points {font-size:18px;color:#a31f17;white-space:nowrap}
+.hall-player .phone-menu-icon {inline-size:15px;block-size:15px;color:#8c5a22;transition:transform .15s}
+.hall-player[aria-expanded=true] .phone-menu-icon {transform:rotate(90deg)}
+.hall-profile {padding:2px 12px 12px;display:grid;gap:10px}
+.hall-facts {
+  margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  border-radius:8px;background:#a66b3330;padding:8px 2px
+}
+.hall-facts div {display:grid;gap:3px;text-align:center;min-width:0}
+.hall-facts div + div {border-left:1px solid #ad6d3666}
+.hall-facts dt {font-size:11.5px;font-weight:600;color:#7b4a22;overflow-wrap:anywhere}
+.hall-facts dd {margin:0;font-size:18px;align-self:end}
+.hall-titles {display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:8px 12px}
+.hall-titles li {display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:7px;font-size:13px}
+.hall-titles .medal {width:30px;height:30px}
+.hall-titles .none {color:#7b4a2299}
+.hall .paper > .hall-empty {flex:1;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center}
+.hall-empty p {max-width:30ch;color:#6b3315;line-height:1.4}
+.hall-empty .medal {width:64px;height:64px}
