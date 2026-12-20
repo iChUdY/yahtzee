@@ -1,6 +1,6 @@
 # Yahtzee | Zimní stůl
 
-> **Neoficiální, nezávislá implementace.** Z původní aplikace pro iPad jsme nepoužili žádný kód, grafiku, zvuk ani jiný asset. Vzhled a chování hry jsme vytvořili znovu s pomocí AI podle popisu a referencí. Projekt není spojený s původním vydavatelem ani s vlastníky značky. Je poskytován „tak, jak je“, bez záruk; použití je na vlastní odpovědnost. [Původ souborů a licence](THIRD_PARTY_NOTICES.md).
+> **Neoficiální, nezávislý projekt.** Hra vznikla s pomocí AI na základě popisu. Projekt není spojený s původním vydavatelem ani s vlastníky značky. Je poskytován „tak, jak je“, bez záruk; použití je na vlastní odpovědnost. [Původ souborů a licence](THIRD_PARTY_NOTICES.md).
 
 Pět kostek, třináct kombinací a zimní stůl pro jednoho až čtyři hráče. V jednom repozitáři najdeš web, vlastní server pro online partie a nativní Android.
 
