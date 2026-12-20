@@ -1,10 +1,10 @@
 package cz.milionar.game.yahtzee
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
 import android.provider.Settings
@@ -17,6 +17,9 @@ internal class TvTable(context: Context, private val language: () -> String) : V
     /** The winter scenery, shared with the end of match. */
     val scene=TvScene()
     private val stage=TvStage(TvFace(TvEmblem(context.assets)),scene)
+    private val light=context.getSystemService(ActivityManager::class.java)?.isLowRamDevice==true ||
+        android.os.Build.VERSION.SDK_INT<=27
+    private val salute=TvSalute()
     private var current: TvState?=null
     private var frozenAt=0L
     private var decorations=true
@@ -38,9 +41,11 @@ internal class TvTable(context: Context, private val language: () -> String) : V
                 val craft=TvCraft()
                 val base=craft.tray()
                 val tumbler=craft.cup()
+                val burst=TvSalute.burst()
                 if(!Thread.currentThread().isInterrupted) post {
                     if(!closed) {
                         stage.mount(scenery,base,tumbler)
+                        salute.rays=burst
                         invalidate()
                     }
                 }
@@ -93,6 +98,7 @@ internal class TvTable(context: Context, private val language: () -> String) : V
         worker=null
         clear()
         stage.release()
+        salute.rays=null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -100,15 +106,18 @@ internal class TvTable(context: Context, private val language: () -> String) : V
         val s=current ?: return
         val now=if(s.paused)frozenAt else SystemClock.elapsedRealtime()
         val p=stage.motion.progress(s.roll,now)
+        val age=s.salute?.let { SystemClock.uptimeMillis()-it.began } ?: Long.MAX_VALUE
         stage.paint(canvas,width.toFloat(),height.toFloat(),s,copy,hint,now,p)
-        if(!s.paused && stage.motion.shouldRedraw(now,p)) postInvalidateOnAnimation()
+        if (!s.paused && s.salute!=null && age<s.salute.duration)
+            salute.draw(canvas,s.salute,s.rollBonus,age,light || !decorations)
+        if(!s.paused && (age<(s.salute?.duration ?: 0L) || stage.motion.shouldRedraw(now,p))) postInvalidateOnAnimation()
     }
 }
 
 /** Responsive extension of the square tray and portrait ledger. Dice never inherit a non-uniform scale. */
 internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
     val motion=TvMotion()
-    private val dice=TvDice()
+    private val dice=TvDice(TvLight.TABLE)
     private val ledger=TvLedger(faces)
     private val poses=Array(5){TvPose()}
     private val distant=IntArray(5)
@@ -133,9 +142,7 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
 
     // Use the same positions as the rendered faces, held slots and score badges.
     fun navigate(s: TvState, width: Float, height: Float, from: Int, dx: Int, dy: Int): Int {
-        val targets=points(s,width,height)
-        val px=targets.first
-        val py=targets.second
+        val (px, py)=points(s,width,height,from)
         if (from !in px.indices || px[from].isNaN()) return if(px[0].isNaN()) 6 else 0
         var best=from
         var cost=Float.POSITIVE_INFINITY
@@ -157,7 +164,7 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
         val scale=min(width/logical,height/768f)
         val left=(width-logical*scale)/2
         val top=(height-768f*scale)/2
-        val (xs,ys)=points(s,width,height)
+        val (xs,ys)=points(s,width,height,-1)
         return xs.indices.filter { !xs[it].isNaN() }.associateWith { i ->
             val w=when(i){0->64f;19->43f;in 1..5->35f;else->30f}
             val h=when(i){0->86f;19->40f;in 1..5->32f;else->38f}
@@ -165,7 +172,7 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
         }
     }
 
-    private fun points(s: TvState, width: Float, height: Float): Pair<FloatArray, FloatArray> {
+    private fun points(s: TvState, width: Float, height: Float, from: Int): Pair<FloatArray, FloatArray> {
         val logical=(width*768f/height).coerceIn(1024f,1490f)
         val left=TvLedger.panelLeft(logical)
         val scale=min(1.113f,(left-53f)/635f)
@@ -173,7 +180,7 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
         val y=402f-248f*scale
         val px=FloatArray(20){Float.NaN}
         val py=FloatArray(20)
-        if (s.rolls<3 && !s.held.all { it }) {
+        if (s.rolls<3 && !s.held.all { it } || from==0) {
             px[0]=x+65f*scale; py[0]=y+391f*scale
         }
         px[19]=55f;py[19]=46f
@@ -248,11 +255,10 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
         val slide=(1f-transit)*(1f-transit)
         ledger.ledger(g,s,labels,logical,103f,slide)
         ledger.header(g,s,labels,logical,order,award,factor)
-        val footer=if(flashing)labels.categories[award!!.category]+": "+award.points else hint
+        val footer=if(flashing)labels.categories[award!!.category]+": "+award.increment else hint
         g.drawRect(0f,737f,logical,768f,c(0xEA101B35))
         g.drawRect(0f,737f,logical,739f,c(0xFFE2B457))
         text(g,footer,logical*.5f,760f,18f,0xFFF9F5ED,logical-60f)
-        if(flashing)scoreFlash(g,award!!,f,x+scale*282f,y+scale*277f,left+159f)
         g.restore()
     }
 
@@ -284,20 +290,5 @@ internal class TvStage(faces: TvFace,private val scene: TvScene) : TvInk() {
         rounded(g,116f,494f,166f,38f,5f,l(if(focused)0xFFF6CC67 else 0xFF967646,1.6f))
         text(g,labels.remaining+":",183f,519f,17f,0xFFFFFFFF,122f)
         text(g,(3-s.rolls).coerceIn(0,3).toString(),263f,521f,23f,0xFFFFBC44,32f)
-    }
-
-    private fun scoreFlash(g:Canvas,a:TvAward,t:Float,tx:Float,ty:Float,sx:Float) {
-        val k=(t/.43f).coerceIn(0f,1f)
-        val w=1f-(1f-k)*(1f-k)
-        val delta=if(a.points>=0)"+"+a.points else a.points.toString()
-        val fx=sx+(tx-sx)*w
-        val fy=ty-43f*sin(k*3.141593f)-24f*t
-        val size=35f+57f*w
-        val alpha=((1f-t)/.17f).coerceIn(0f,1f)
-        letters.style=Paint.Style.STROKE
-        letters.strokeWidth=8f
-        text(g,delta,fx,fy,size,((alpha*240).toLong() shl 24)+0x341506,332f,0f)
-        letters.style=Paint.Style.FILL
-        text(g,delta,fx,fy,size,((alpha*255).toLong() shl 24)+0xFFDB4E,332f,0f)
     }
 }

@@ -3,6 +3,8 @@ package cz.milionar.game.yahtzee
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sin
 
 /**
@@ -10,8 +12,14 @@ import kotlin.math.sin
  * portrait on top, then a card with name, points, title medallion, title and reason. Podium order 2–1–3–4.
  */
 internal class TvPodium(private val faces: TvFace, private val snow: TvSnow) : TvPaper() {
-    private val dice = TvDice()
+    private val dice = TvDice(TvLight.ROOM)
     private val pose = TvPose()
+    private val stills = arrayOfNulls<Still>(4)
+
+    /** A die at rest is painted once, pixel for pixel; snow, cards and titles move around it for seconds. */
+    private class Still(val rank: Int, val x: Float, val pixels: Float, val image: Bitmap, val left: Float, val top: Float)
+
+    fun clear() = stills.fill(null)
 
     fun slots(n: Int) = when (n) { 1 -> intArrayOf(0); 2 -> intArrayOf(1, 0); 3 -> intArrayOf(1, 0, 2); else -> intArrayOf(1, 0, 2, 3) }
     private fun column(n: Int, w: Float) = minOf(300f, (w - 110f) / n)
@@ -44,35 +52,56 @@ internal class TvPodium(private val faces: TvFace, private val snow: TvSnow) : T
         if (age < start) return
         val rank = f.ranks[seat]
         val side = size(rank)
-        // Winners face the room, also in a tie; the others lean away.
-        val lean = if (rank == 1) 0f else if (slot == 0) -1f else 1f
-        val yaw = YAW * lean
-        val turn = TURN * lean
-        // Every die stands on one line, whatever its size and turn.
-        val restY = BASE - side * dice.reach(PITCH, yaw, turn, below = true)
-        val winner = rank == 1
-        if (winner) glow(g, x, restY - 6f, side * 1.85f, 0xFFFFC84E, .95f * ease(phase(age, land, 520L)))
-        val falling = ((age - start).toFloat() / Finale.FALL).coerceIn(0f, 1f)
-        val height = (1f - falling * falling) * (restY + side + 40f)
-        val bounce = phase(age, land, 240L)
+        // Winners face the room, also in a tie; the others turn away from the middle.
         pose.face = rank.coerceIn(1, 6)
         pose.size = side
         pose.x = x
-        pose.y = restY - (height - LIFT).coerceAtLeast(0f)
-        pose.lift = height.coerceAtMost(LIFT) + if (bounce in 0f..1f && age >= land) sin(bounce * PI.toFloat()) * side * .09f * (1f - bounce) else 0f
-        val spin = 1f - ease(falling)
-        pose.pitch = PITCH + spin * 6.283f
-        pose.yaw = yaw + spin * .9f
-        pose.turn = turn + spin * 1.2f
-        dice.draw(g, pose, false, pixels)
+        pose.stand(TILT, if (rank == 1) 0f else if (slot == 0) -HEADING else HEADING)
+        // Every die stands on one line, whatever its size and turn.
+        val restY = BASE - side * dice.reach(pose, below = true)
+        val top = restY - side * dice.reach(pose, below = false)
+        val winner = rank == 1
+        if (winner) glow(g, x, restY - 6f, side * 1.85f, 0xFFFFC84E, .95f * ease(phase(age, land, 520L)))
+        val falling = ((age - start).toFloat() / Finale.FALL).coerceIn(0f, 1f)
+        val bounce = phase(age, land, 240L)
+        pose.y = restY
+        pose.lift = (1f - falling * falling) * (restY + side + 40f) + sin(bounce * PI.toFloat()) * side * .09f * (1f - bounce)
+        if (bounce < 1f) {
+            val spin = 1f - ease(falling)
+            pose.pitch += spin * 6.283f
+            pose.yaw += spin * .9f
+            pose.turn += spin * 1.2f
+            dice.stand(g, pose, BASE, pixels, fine = false)
+        } else still(g, slot, pixels)
         if (winner) snow.sparks(g, x, restY - side * .55f, age - land)
         val pop = phase(age, land, 300L)
         if (pop <= 0f) return
         val s = f.seats[seat]
         val size = photoSize(rank) * (if (pop < 1f) (sin(pop * PI.toFloat() * .5f) * 1.12f - .12f * pop) else 1f)
-        val py = restY - side * dice.reach(PITCH, yaw, turn, below = false) - 13f - photoSize(rank) / 2f
+        val py = top - 13f - photoSize(rank) / 2f
         faces.portrait(g, x, py, size, s.name, s.color, photo(seat), s.bot, gold = winner)
         if (pop >= 1f) faces.sticker(g, sticker(seat), x + size * .46f, py + size * .42f, size * .42f, pixels)
+    }
+
+    private fun still(g: Canvas, slot: Int, pixels: Float) {
+        val known = stills[slot]?.takeIf { it.rank == pose.face && it.x == pose.x && it.pixels == pixels }
+        val still = known ?: run {
+            val side = pose.size
+            val left = floor((pose.x - side) * pixels)
+            val top = floor((pose.y - side) * pixels)
+            val image = Bitmap.createBitmap(ceil(2f * side * pixels).toInt() + 1,
+                ceil((BASE + side * .2f) * pixels - top).toInt() + 1, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(image)
+            canvas.translate(-left, -top)
+            canvas.scale(pixels, pixels)
+            pose.lift = 0f
+            dice.stand(canvas, pose, BASE, pixels, fine = true)
+            Still(pose.face, pose.x, pixels, image, left, top).also { stills[slot] = it }
+        }
+        g.save()
+        g.scale(1f / pixels, 1f / pixels)
+        g.drawBitmap(still.image, still.left, still.top, null)
+        g.restore()
     }
 
     private fun card(g: Canvas, f: Finale, copy: FinaleCopy, seat: Int, index: Int, x: Float, cw: Float, age: Long, pixels: Float) {
@@ -151,10 +180,8 @@ internal class TvPodium(private val faces: TvFace, private val snow: TvSnow) : T
         const val BASE = 382f
         const val CARD_TOP = 410f
         const val CARD_H = 226f
-        private const val LIFT = 46f
-        /** The resting pose of the table's own dice. */
-        private const val PITCH = -.32f
-        private const val YAW = .12f
-        private const val TURN = .07f
+        /** The camera looks at the standing dice from a little above, so their tops show. */
+        private const val TILT = .32f
+        private const val HEADING = .42f
     }
 }

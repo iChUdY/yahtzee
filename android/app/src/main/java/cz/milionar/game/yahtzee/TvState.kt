@@ -44,6 +44,8 @@ internal data class TvState(
     val paused: Boolean = false,
     val holdOrder: IntArray = intArrayOf(),
     val award: TvAward? = null,
+    val salute: NativeSalute? = null,
+    val rollBonus: Int = 0,
 )
 
 internal data class TvAward(
@@ -51,5 +53,9 @@ internal data class TvAward(
     val seat: Int,
     val category: Int,
     val points: Int,
+    val bonus: Int,
+    val upper: Int,
     val elapsedMs: Int = 0,
-)
+) {
+    val increment = "+$points" + (if (bonus > 0) " +$bonus bonus" else "") + (if (upper > 0) " +$upper" else "")
+}

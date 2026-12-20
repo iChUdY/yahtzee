@@ -27,6 +27,7 @@ import cz.milionar.game.yahtzee.logic.Finisher
 import cz.milionar.game.yahtzee.logic.Hall
 import cz.milionar.game.yahtzee.logic.Match
 import cz.milionar.game.yahtzee.logic.MatchStats
+import cz.milionar.game.yahtzee.logic.Profile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -34,6 +35,11 @@ import java.util.UUID
 import kotlin.random.Random
 
 internal data class NativeSeat(val id: String, val name: String, val color: Int, val bot: Boolean, val local: Boolean = !bot)
+
+internal data class NativeSalute(val count: Int, val began: Long) {
+    val tier = count.coerceIn(1,3)
+    val duration = 1750L + 650L * tier
+}
 
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -51,10 +57,17 @@ class MainActivity : Activity() {
     private var seats = emptyList<NativeSeat>()
     private var holds = mutableListOf<Int>()
     private var hall = Hall.EMPTY
+    private var canWriteHall = true
+    private var elapsedPlay = 0L
+    private var playSince: Long? = null
+    private var resultFocus = 0
     private var gameId = UUID.randomUUID().toString()
     private var handoff = false
     private var roll: TvRoll? = null
     private var award: TvAward? = null
+    private var scoredAt = Long.MIN_VALUE
+    private var salute: NativeSalute? = null
+    private val restoreVolume = Runnable { music?.setVolume(.35f,.35f) }
     private var focus = 0
     private var fx = true
     private var bgm = true
@@ -83,7 +96,10 @@ class MainActivity : Activity() {
         fx=prefs.getBoolean("effects",true)
         bgm=prefs.getBoolean("music",true)
         sound.audible=fx
-        hall=runCatching { Hall.fromJson(JSONObject(prefs.getString("hall",null) ?: "{}")) }.getOrNull() ?: Hall.EMPTY
+        val rawHall = prefs.getString("hall",null)
+        val loadedHall = runCatching { Hall.fromJson(rawHall?.let(::JSONObject)) }.getOrNull()
+        canWriteHall = loadedHall != null
+        hall = loadedHall ?: Hall.EMPTY
         setContentView(root)
         menu()
     }
@@ -96,15 +112,24 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if(hasFocus)immersive()
     }
-    override fun onStart() { super.onStart(); visible=true; soundtrack(); scheduleBot() }
+    override fun onStart() {
+        super.onStart()
+        visible=true
+        if(page=="play" && handoff)pass()
+        if(page=="play" && match?.finished==false) startClock()
+        soundtrack()
+        scheduleBot()
+    }
     override fun onStop() {
         visible=false
         ui.removeCallbacksAndMessages(null)
+        stopClock()
+        salute=null
         persist()
         sound.halt()
         releaseMusic()
         // The logical roll already happened. Restore the settled view instead of rerolling.
-        if(roll!=null){roll=null;update()}
+        if(page=="play"){roll=null;update()}
         if(page=="finish"&&!resultsReady){finale?.skip();showFinish(true)}
         if(match?.finished==true&&page=="play")complete(true)
         super.onStop()
@@ -118,7 +143,30 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun releaseMusic() { music?.release();music=null;musicTrack="" }
+    private fun releaseMusic() {
+        ui.removeCallbacks(restoreVolume)
+        music?.release()
+        music=null
+        musicTrack=""
+    }
+
+    private fun playCue(name:String, duckMs:Long=0, factor:Float=1f) {
+        if(!visible || !fx)return
+        sound.play(name)
+        if(duckMs>0) {
+            ui.removeCallbacks(restoreVolume)
+            music?.setVolume(.35f*factor,.35f*factor)
+            ui.postDelayed(restoreVolume,duckMs)
+        }
+    }
+
+    private fun elapsed() = elapsedPlay + (playSince?.let { SystemClock.elapsedRealtime()-it } ?: 0L)
+    private fun startClock() { if(visible && playSince==null)playSince=SystemClock.elapsedRealtime() }
+    private fun stopClock() { elapsedPlay=elapsed();playSince=null }
+    private fun currentAward() = award?.let {
+        val age=(SystemClock.uptimeMillis()-scoredAt).coerceAtLeast(0)
+        if(age<1130) it.copy(elapsedMs=age.toInt()) else null
+    }
 
     private fun soundtrack() {
         if(!visible||!bgm){releaseMusic();return}
@@ -149,6 +197,7 @@ class MainActivity : Activity() {
         background=panelBackground();minHeight=dp(44);setPadding(dp(12),0,dp(12),0)
         isFocusable=true
         setOnFocusChangeListener { _,has -> background=panelBackground().apply { if(has)setStroke(dp(3),0xFFFFD674.toInt()) } }
+        isSoundEffectsEnabled=false
         setOnClickListener { sound.play("select");action() }
     }
     private fun vertical()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(12))}
@@ -173,6 +222,7 @@ class MainActivity : Activity() {
         menu.post { (1 until menu.childCount).map{menu.getChildAt(it)}.firstOrNull{it.isFocusable}?.requestFocus() }
     }
     private fun menu() {
+        stopClock();roll=null;salute=null;award=null
         page="menu";ui.removeCallbacks(botTick);finaleView.clear();soundtrack()
         panel("Yahtzee") { menu ->
             if(prefs.contains("match"))verticalButton(menu,"Pokračovat v partii") { restore() }
@@ -217,7 +267,8 @@ class MainActivity : Activity() {
         gameId=UUID.randomUUID().toString()
         match=Match.newGame(seats.size,Random.nextLong())
         stats=MatchStats.empty(seats.size)
-        holds.clear();handoff=false;focus=0;roll=null;award=null
+        holds.clear();handoff=false;focus=0;roll=null;award=null;salute=null
+        playSince=null;elapsedPlay=0;resultFocus=0
         board.clear()
         persist()
         play()
@@ -228,7 +279,7 @@ class MainActivity : Activity() {
         val tally=stats ?: return
         if(m.finished)return
         val container=JSONObject().put("id",gameId).put("match",m.toJson()).put("stats",tally.toJson())
-            .put("handoff",handoff).put("held",JSONArray(holds)).put("seats",JSONArray(seats.map {
+            .put("played",elapsed()).put("handoff",handoff).put("held",JSONArray(holds)).put("seats",JSONArray(seats.map {
                 JSONObject().put("id",it.id).put("name",it.name).put("color",it.color).put("bot",it.bot)
             }))
         prefs.edit().putString("match",container.toString()).apply()
@@ -246,7 +297,8 @@ class MainActivity : Activity() {
             val held=x.optJSONArray("held")
             val restored=(0 until (held?.length()?:0)).mapNotNull{held?.optInt(it,-1)?.takeIf{i->i in 0..4&&(m.held and (1 shl i))!=0}}
             match=m; stats=count; seats=profiles; gameId=x.getString("id");holds=restored.distinct().toMutableList()
-            handoff=x.optBoolean("handoff",false);focus=0;roll=null;award=null
+            handoff=x.optBoolean("handoff",false);focus=0;roll=null;award=null;salute=null
+            playSince=null;elapsedPlay=x.optLong("played",0L).coerceAtLeast(0L);resultFocus=0
         }
         if(loaded.isFailure) {
             AlertDialog.Builder(this).setTitle("Uloženou partii nelze otevřít").setPositiveButton("Zpět",null).show()
@@ -259,6 +311,7 @@ class MainActivity : Activity() {
     private fun play() {
         page="play"
         handoff=false
+        startClock()
         board.covered=false
         root.removeAllViews()
         root.addView(board,FrameLayout.LayoutParams(-1,-1))
@@ -284,7 +337,7 @@ class MainActivity : Activity() {
         return TvState(seats.mapIndexed { i,p ->
             val c=m.cards[i]
             TvSeat(p.name,c.rows.toIntArray(),c.total,c.upper,c.lower,c.upperBonus,c.yahtzeeBonus,bot=p.bot,color=p.color,sticker=hall.sticker(p.id)?.id)
-        },active,m.dice.toIntArray(),BooleanArray(5){ (m.held and (1 shl it))!=0 },options.toIntArray(),m.rolls,focus,roll, note=note,paused=page=="pause",holdOrder=holds.toIntArray(),award=award)
+        },active,m.dice.toIntArray(),BooleanArray(5){ (m.held and (1 shl it))!=0 },options.toIntArray(),m.rolls,focus,roll, note=note,paused=page=="pause",holdOrder=holds.toIntArray(),award=currentAward(),salute=salute,rollBonus=if(pending||m.finished)0 else m.bonus)
     }
 
     private fun update(){
@@ -296,7 +349,7 @@ class MainActivity : Activity() {
     private fun legal(m:Match,i:Int):Boolean {
         if(page!="play"||m.finished)return false
         if(i==19)return true
-        if(roll!=null||seats[m.active].bot)return false
+        if(handoff||roll!=null||seats[m.active].bot)return false
         return when(i){0->timeToRoll(m);in 1..5->m.canHold;in 6..18->m.options[i-6]>=0;else->false}
     }
 
@@ -352,15 +405,25 @@ class MainActivity : Activity() {
         val m=match?:return
         val next=m.roll(m.active,m.revision)?:return
         stats=stats?.rolled(m,next); match=next
+        salute=null;award=null
         val eventId=next.revision.toString()
         roll=TvRoll(eventId,Random.nextInt(),m.dice.toIntArray(),next.dice.toIntArray(),BooleanArray(5){m.held and (1 shl it)!=0},1100)
-        persist();sound.play("dice_throw");update()
+        persist();playCue("dice_throw",950,.36f);update()
         ui.postDelayed({if(roll?.id==eventId&&page=="play")sound.play("dice_impact")},240)
         ui.postDelayed({if(roll?.id==eventId&&page=="play")sound.play("dice_settle")},680)
         ui.postDelayed({
             if(roll?.id==eventId){
                 roll=null
-                if(page=="play"){update();scheduleBot()}
+                if(page=="play"){
+                    if(next.five) {
+                        val count=stats?.seats?.getOrNull(next.active)?.fives ?: 1
+                        val event=NativeSalute(count,SystemClock.uptimeMillis())
+                        salute=event
+                        val factor=when(event.tier){1->.24f;2->.19f;else->.15f}
+                        playCue("frost${event.tier}",event.duration-150,factor)
+                    }
+                    update();scheduleBot()
+                }
             }
         },1100)
 
@@ -370,13 +433,28 @@ class MainActivity : Activity() {
         val m=match?:return
         val next=m.score(m.active,m.revision,i)?:return
         stats=stats?.scored(m,next);match=next;holds.clear();focus=0
-        award=TvAward(next.revision.toString(),m.active,i,m.options[i],m.bonus)
-        sound.play(if(m.bonus>0)"bonus" else if(i==11&&m.options[i]>0)"yahtzee" else "score")
-        if(next.finished){complete(false);return}
+        salute=null
+        scoredAt=SystemClock.uptimeMillis()
+        val previous=m.cards[m.active]
+        val scored=next.cards[m.active]
+        award=TvAward(next.revision.toString(),m.active,i,scored.rows[i],m.bonus,scored.upperBonus-previous.upperBonus)
+        // Do not truncate a celebratory fanfare's existing duck envelope when the score chimes.
+        playCue("score")
+        if(next.finished){
+            stopClock()
+            finishResult()
+            update()
+            ui.postDelayed({if(page=="play")showFinish(false)},Finale.SETTLE)
+            return
+        }
         handoff=seats.none{it.bot}
         persist()
         update()
-        if(handoff)pass() else scheduleBot()
+        if(handoff) {
+            stopClock()
+            persist()
+            ui.postDelayed({if(page=="play" && match===next && handoff)pass()},Finale.SETTLE)
+        } else scheduleBot()
     }
 
     private fun scheduleBot() {
@@ -410,7 +488,9 @@ class MainActivity : Activity() {
 
     private fun pause() {
         page="pause"
-        roll=null
+        stopClock()
+        roll=null;salute=null;award=null
+        ui.removeCallbacks(restoreVolume);restoreVolume.run()
         sound.halt();ui.removeCallbacks(botTick);persist()
         panel("Pauza") { menu ->
             verticalButton(menu,"Pokračovat") { play() }
@@ -423,20 +503,27 @@ class MainActivity : Activity() {
             prefs.edit().remove("match").apply();match=null;stats=null;menu()
         }.show()}
 
-    private fun complete(skip:Boolean) {
+    private fun finishResult() {
         val m=match?:return
         val tally=stats?:return
         if(finale?.id!=gameId){
-            val result=Finale(gameId,seats,m.cards,tally.seats,SystemClock.uptimeMillis(),0)
+            val result=Finale(gameId,seats,m.cards,tally.seats,SystemClock.uptimeMillis()+Finale.SETTLE,elapsed()/1000)
             val humans=seats.indices.filter{!seats[it].bot}
             val record=hall.add(humans.map { i ->
                 val p=seats[i];Finisher(p.id,p.name,p.color,m.cards[i].total,result.awards[i].title,tally.seats[i],true)
             },System.currentTimeMillis())
             hall=record.hall
             result.records=seats.indices.map{i->record.ranks.getOrNull(humans.indexOf(i))}
-            prefs.edit().remove("match").putString("hall",hall.toJson().toString()).apply()
+            prefs.edit().remove("match").apply {
+                if(canWriteHall)putString("hall",hall.toJson().toString())
+            }.apply()
             finale=result
         }
+    }
+
+    private fun complete(skip:Boolean) {
+        stopClock()
+        finishResult()
         showFinish(skip)
     }
 
@@ -460,11 +547,11 @@ class MainActivity : Activity() {
         val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER; tag="finish-buttons" }
         fun add(label:String,action:()->Unit){row.addView(button(label,action), LinearLayout.LayoutParams(0,dp(43),1f).apply{marginStart=dp(4);marginEnd=dp(4)})}
         add("Odveta"){start(result.seats.map{it.name},result.seats.any{it.bot})}
-        add("Podrobnosti"){details()}
-        add("Rekordy"){records(true)}
+        add("Podrobnosti"){resultFocus=1;details()}
+        add("Rekordy"){resultFocus=2;records(true)}
         add("Hlavní menu"){match=null;stats=null;menu()}
         root.addView(row,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{leftMargin=dp(14);rightMargin=dp(14);bottomMargin=dp(5)})
-        row.getChildAt(0).requestFocus()
+        row.getChildAt(resultFocus).requestFocus()
     }
 
     private fun details(){
@@ -479,7 +566,7 @@ class MainActivity : Activity() {
     private fun records(fromFinish:Boolean=false){
         page=if(fromFinish)"finish-records" else "records"
         var tab=0
-        var profile: cz.milionar.game.yahtzee.logic.Profile? = null
+        var profile: Profile? = null
         root.removeAllViews()
         root.addView(menuArt(),FrameLayout.LayoutParams(-1,-1))
         root.addView(finaleView,FrameLayout.LayoutParams(-1,-1))
@@ -542,7 +629,7 @@ class MainActivity : Activity() {
                 return true
             }
             if(event.keyCode==KeyEvent.KEYCODE_DPAD_CENTER||event.keyCode==KeyEvent.KEYCODE_ENTER){
-                if(event.repeatCount==0){
+                if(event.repeatCount==0 && SystemClock.uptimeMillis()-350 >= scoredAt){
                     if(!legal(m,focus))focus=(0..19).firstOrNull{legal(m,it)}?:19
                     act(focus)
                 }
@@ -554,8 +641,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Compatibility back callback for API 24+")
     override fun onBackPressed(){when(page){
-        "play"->pause()
-        "pause"->play()
+        "play"->if(match?.finished==true)complete(true) else pause()
+        "pause"->if(handoff)pass() else play()
         "finish"->if(!resultsReady)showFinish(true) else menu()
         "detail","finish-records"->showFinish(true)
         "menu"->super.onBackPressed()

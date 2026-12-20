@@ -20,7 +20,7 @@ internal class TvHall(private val faces: TvFace) : TvPaper() {
         rounded(g, left, 38.4f, right - left, 691.2f, 24f, l(0xECD9A16A, 1.4f))
         write(g, copy.records, left + 31f, 92f, 34f, 0xFFFFD998, 300f, Paint.Align.LEFT, 1.6f)
         if (tab == 0) top(g, hall, copy, photo, left + 31f, right - 31f, pixels)
-        else profile(g, copy, photo, left + 31f, right - 31f, focused, pixels)
+        else profile(g, copy, photo, if (focused == null) left + 31f else 577.4f, right - 31f, focused, pixels)
     }
 
     private fun top(g: Canvas, hall: Hall, copy: FinaleCopy, photo: (String) -> Bitmap?, l: Float, r: Float, pixels: Float) {

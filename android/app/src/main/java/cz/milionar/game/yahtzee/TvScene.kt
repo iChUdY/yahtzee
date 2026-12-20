@@ -14,15 +14,18 @@ internal class TvScene : TvInk() {
     private val box = RectF()
     private val night = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(NIGHT, PorterDuff.Mode.SRC_ATOP) }
 
-    fun paint(g: Canvas, width: Float, height: Float) = paint(g, width, height, bitmapPaint)
+    fun paint(g: Canvas, width: Float, height: Float) = paint(g, width, height, bitmapPaint, 0f)
 
-    /** Shade and picture in one pass, so a weak TV fills the screen once; [alpha] fades it in over the table. */
-    fun night(g: Canvas, width: Float, height: Float, alpha: Float) {
+    /**
+     * Shade and picture in one pass, so a weak TV fills the screen once; [alpha] fades it in over the table. [lean] moves
+     * the camera closer, until the dog sled leaves the picture: the results put their buttons there.
+     */
+    fun night(g: Canvas, width: Float, height: Float, alpha: Float, lean: Float) {
         night.alpha = (255 * alpha).toInt()
-        paint(g, width, height, night)
+        paint(g, width, height, night, lean)
     }
 
-    private fun paint(g: Canvas, width: Float, height: Float, paint: Paint) {
+    private fun paint(g: Canvas, width: Float, height: Float, paint: Paint, lean: Float) {
         val photo = photo
         if (photo == null) {
             g.drawRect(0f, 0f, width, height, v(0f, height, 0xFF3179BB, 0xFFC9DFEB, 0xFF6283A8))
@@ -30,13 +33,15 @@ internal class TvScene : TvInk() {
             return
         }
         val zoom = max(width / photo.width, height / photo.height)
-        val w = zoom * photo.width
-        val h = zoom * photo.height
-        box.set((width - w) * .5f, (height - h) * .5f, (width + w) * .5f, (height + h) * .5f)
+        val top = (height - zoom * photo.height) * .5f
+        val w = zoom * photo.width * (1f + LEAN * lean)
+        val h = zoom * photo.height * (1f + LEAN * lean)
+        box.set((width - w) * .5f, top, (width + w) * .5f, top + h)
         g.drawBitmap(photo, null, box, paint)
     }
 
     private companion object {
         const val NIGHT = 0xC40A0A16.toInt()
+        const val LEAN = .15f
     }
 }

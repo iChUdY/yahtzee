@@ -14,6 +14,7 @@ internal class TableSound(context: Context) {
     private val samples = mutableMapOf<String, Int>()
     private val streams = IntArray(5)
     private var cursor = 0
+    private var fanfare = 0
     @Volatile private var closed = false
     @Volatile var audible = true
         set(value) {
@@ -38,8 +39,11 @@ internal class TableSound(context: Context) {
             val p = pool ?: return@post
             val sample = samples[name]?.takeIf { it != 0 } ?: return@post
             if (streams[cursor] != 0) p.stop(streams[cursor])
+            val landing = name.startsWith("frost")
+            if (landing && fanfare != 0) p.stop(fanfare)
             val level = if (name == "cup_rattle") .43f else .68f
             streams[cursor] = p.play(sample, level, level, 1, 0, 1f)
+            if (landing) fanfare = streams[cursor]
             cursor = (cursor + 1) % streams.size
         }
     }
@@ -57,6 +61,6 @@ internal class TableSound(context: Context) {
 
     companion object {
         private val CUES = listOf("cup_pick","cup_rattle","dice_throw","dice_impact","dice_settle",
-            "hold","release","select","score","yahtzee","bonus","fanfare","reject","tally","stamp","record")
+            "hold","release","select","score","frost1","frost2","frost3","fanfare","reject","tally","stamp","record")
     }
 }

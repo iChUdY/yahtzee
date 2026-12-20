@@ -11,7 +11,7 @@ import kotlin.math.min
 
 /**
  * Passive TV surface of the end of match: the scorepad reveal, the podium, details and records.
- * It draws only what the app gives it; its clock is the finale's timeline. Still at rest.
+ * It draws only what [FinaleScreen] gives it; its clock is the finale's timeline. Still at rest.
  * The table's scenery covers the board, so nothing of the game stays behind the results.
  */
 internal class TvFinale(context: Context, private val scene: TvScene) : View(context) {
@@ -49,6 +49,7 @@ internal class TvFinale(context: Context, private val scene: TvScene) : View(con
 
     fun clear() {
         finale = null
+        podium.clear()
         if (hides) { hides = false; covering(false) }
         invalidate()
     }
@@ -62,7 +63,7 @@ internal class TvFinale(context: Context, private val scene: TvScene) : View(con
         if (w <= 0f || h <= 0f) return
         val now = SystemClock.uptimeMillis()
         val age = if (f == null || !motion) Finale.LENGTH else f.age(now)
-        backdrop(canvas, w, h, f != null, if (mode == Mode.RESULTS) (age / DIM_MS).coerceAtMost(1f) else 1f)
+        backdrop(canvas, w, h, f != null, if (mode == Mode.RESULTS) age else Finale.LENGTH)
         val logical = (w * 768f / h).coerceIn(1024f, 1490f)
         val factor = min(w / logical, h / 768f)
         canvas.save()
@@ -83,9 +84,12 @@ internal class TvFinale(context: Context, private val scene: TvScene) : View(con
     }
 
     /** The winter night over the board; records opened from the main menu darken the menu's own art instead. */
-    private fun backdrop(g: Canvas, w: Float, h: Float, board: Boolean, alpha: Float) {
-        if (board) scene.night(g, w, h, alpha) else g.drawColor(MENU_SHADE)
-        val full = board && alpha >= 1f
+    private fun backdrop(g: Canvas, w: Float, h: Float, board: Boolean, age: Long) {
+        if (board) {
+            val lean = ((age - DIM_MS) / LEAN_MS).coerceIn(0f, 1f)
+            scene.night(g, w, h, (age / DIM_MS).coerceAtMost(1f), lean * lean * (3f - 2f * lean))
+        } else g.drawColor(MENU_SHADE)
+        val full = board && age >= DIM_MS
         if (full == hides) return
         hides = full
         post { covering(hides) }
@@ -126,6 +130,7 @@ internal class TvFinale(context: Context, private val scene: TvScene) : View(con
 
     private companion object {
         const val DIM_MS = 500f
+        const val LEAN_MS = 1800f
         const val MENU_SHADE = 0xD20C0608.toInt()
         /** The reveal fills the height: nothing else is on screen. */
         const val PAD_SCALE = 1.18f

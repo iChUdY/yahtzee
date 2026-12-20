@@ -28,7 +28,7 @@ internal class TvLedger(private val faces: TvFace? = null) : TvInk() {
         val old = prior?.seats?.getOrNull(prior.active)
         val selected = state.focus.takeIf { it in 6..18 } ?: -1
         val changed = prior == null || old == null || prior.active != state.active ||
-            old.color != seat.color || !old.scores.contentEquals(seat.scores) ||
+            prior.rollBonus != state.rollBonus || old.color != seat.color || !old.scores.contentEquals(seat.scores) ||
             old.total!=seat.total || old.bonus!=seat.bonus || old.joker!=seat.joker ||
             !prior.eligible.contentEquals(state.eligible) || lastLanguage != labels.lang ||
             (prior.focus.takeIf { it in 6..18 } ?: -1) != selected ||
@@ -80,7 +80,7 @@ internal class TvLedger(private val faces: TvFace? = null) : TvInk() {
         }
         box(g,14f,184f,113f,52f,labels.bonus,if (seat.bonus>0 || seat.scores.take(6).all { it>=0 }) seat.bonus.toString() else "–")
         box(g,134f,184f,172f,52f,labels.upper,seat.upper.toString())
-        box(g,58f,421f,204f,55f,labels.extra,(seat.joker/100).toString()+"   ·   "+seat.joker)
+        box(g,58f,421f,204f,55f,labels.extra,(seat.joker/100).toString()+"   ·   "+seat.joker+if(s.rollBonus>0)"  +"+s.rollBonus else "")
         box(g,58f,491f,204f,54f,labels.lower,seat.lower.toString())
         rounded(g,13f,563f,294f,45f,5f,v(563f,45f,0xFF481E12,0xF0170B0B,0xF62A1610))
         rounded(g,13f,563f,294f,45f,5f,l(0xFFBE8945,1.45f))
@@ -100,7 +100,7 @@ internal class TvLedger(private val faces: TvFace? = null) : TvInk() {
         if (locked) rounded(g,x-26f,y-26f,52f,52f,8f,c(0xB5120C0D))
         val value = when {
             locked -> stored.toString()
-            good || focus && possible == 0 -> possible.toString()
+            possible >= 0 -> possible.toString()
             else -> "–"
         }
         text(g,value,x,y+if(good)48f else 45f,if(good)24f else 20f,if(locked)0xFFFFC447 else 0xFFFFF8E8,65f)
@@ -163,6 +163,12 @@ internal class TvLedger(private val faces: TvFace? = null) : TvInk() {
         text(g,labels.pause,55f,73f,17f,0xFFEBECEA,80f)
         val n=s.seats.size.coerceAtLeast(1)
         val step=min(235f,(w-128f)/n)
+        if (flash>0f && delta!=null) {
+            val width=min(460f,w-12f-n*step-124f)
+            val mid=110f+width/2
+            text(g,labels.categories[delta.category],mid,32f,21f,0xFFFFF3DF,width)
+            text(g,delta.increment,mid,70f,26f+flash*4f,0xFFFFCC54,width)
+        }
         val slot=step-6f
         val avatarSize=min(66f,step*.29f)
         for ((i,seat) in s.seats.withIndex()) {
@@ -189,7 +195,8 @@ internal class TvLedger(private val faces: TvFace? = null) : TvInk() {
                     g.drawOval(ax-avatarSize*.37f,ay+avatarSize*.56f,ax+avatarSize*.37f,ay+avatarSize*.92f,c(0xFFE9EFF2))
                 }
             }
-            faces?.sticker(g,seat.sticker,x+3f+avatarSize,ay+avatarSize-4f,avatarSize*.38f,pixels)
+            // On the picture's corner, inside the plaque's frame.
+            faces?.sticker(g,seat.sticker,x-4f+avatarSize,ay+avatarSize-11f,avatarSize*.38f,pixels)
             val mx=x+7f+avatarSize+(slot-avatarSize-7f)/2f
             val max=slot-avatarSize-16f
             text(g,seat.name,mx,37f,if(step<180f)18f else 22f,if(seat.present)0xFFFFFFFF else 0xFFCCD1D9,max)

@@ -1,5 +1,8 @@
 package cz.milionar.game.yahtzee
 
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -11,7 +14,17 @@ internal class TvPose {
     var pitch = 0f
     var yaw = 0f
     var turn = 0f
+    /** The camera's tilt over the surface the die lies on; [turn] is then about the surface's normal. */
+    var tilt = 0f
     var lift = 0f
+
+    /** Upright on the ground, [heading] about its own vertical axis, under a camera tilted by [tilt] from above. */
+    fun stand(tilt: Float, heading: Float) {
+        this.tilt = 0f
+        yaw = asin(sin(heading) * cos(tilt))
+        pitch = asin(sin(tilt) / cos(yaw))
+        turn = atan2(sin(heading) * sin(tilt), cos(heading))
+    }
 }
 
 /**
@@ -96,12 +109,12 @@ internal class TvMotion {
         val event = state.award
         if (event != null && event.id != awardIdentity) {
             awardIdentity = event.id
-            if (animate && !state.paused && event.elapsedMs in 0 until AWARD_MS) {
+            if (!state.paused && event.elapsedMs in 0 until AWARD_MS) {
                 award = event
                 awardedAt = now - event.elapsedMs
             }
         }
-        if (!animate || state.paused || state.roll != null) award = null
+        if (state.paused || state.roll != null) award = null
     }
 
     fun progress(roll: TvRoll?, now: Long): Float =
@@ -121,13 +134,12 @@ internal class TvMotion {
         val s = seed[i] xor (i * 13_131)
         val tx = targetX[i] + noise(s,21) * 17f
         val ty = targetY[i] + noise(s,22) * 17f
+        // One camera for the whole felt: each die turns only about the table's normal, the tilt is shared.
         val twist = noise(s,23) * .54f
-        val yaw = noise(s,24) * .16f
-        val tip = -.32f + noise(s,25) * .065f
         out.lift = 0f
         out.x = tx; out.y = ty
         out.size = 51f
-        out.turn = twist; out.pitch = tip; out.yaw = yaw
+        out.turn = twist; out.pitch = 0f; out.yaw = 0f; out.tilt = TABLE_TILT
         if (roll != null && progress < 1f && roll.held.getOrNull(i) != true) {
             fly(i,s,progress,out)
             return
@@ -147,7 +159,7 @@ internal class TvMotion {
             }
             out.lift = 55f * h * (1f-h)
             out.size = 48f + free * 3f
-            out.turn = twist * free; out.pitch = -.19f + (tip+.19f)*free; out.yaw = yaw * free
+            out.turn = twist * free; out.tilt = WELL_TILT + (TABLE_TILT - WELL_TILT) * free
         }
     }
 
@@ -197,6 +209,9 @@ internal class TvMotion {
 
     companion object {
         const val WELL_X = 578f
+        /** The camera over the felt and over the wells of held dice. */
+        const val TABLE_TILT = -.32f
+        private const val WELL_TILT = -.19f
         const val AWARD_MS = 1040
         private const val HOLD_MS = 195L
         fun well(i: Int) = 101f + i*66f
