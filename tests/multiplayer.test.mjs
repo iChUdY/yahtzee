@@ -14,7 +14,7 @@ test('four seats, room privacy, chat and results; bot guest and persistence afte
   const origin=`http://127.0.0.1:${port}`
   let server,ws
   const settle=async fn=>{for(let i=0;i<130;i++){try{const x=await fn();if(x)return x}catch{}await wait(17)}throw Error('timed out')}
-  const boot=async()=>{server=spawn(process.execPath,['server/main.mjs'],{env:{...process.env,NODE_ENV:'test',PORT:String(port),HUB_DATA_DIR:data},stdio:['ignore','ignore','inherit']});await settle(async()=>(await fetch(origin+'/api/health')).ok)}
+  const boot=async()=>{server=spawn(process.execPath,['server/main.mjs'],{env:{...process.env,NODE_ENV:'test',PORT:String(port),YAHTZEE_DATA_DIR:data},stdio:['ignore','ignore','inherit']});await settle(async()=>(await fetch(origin+'/api/health')).ok)}
   const stop=async()=>{if(server?.exitCode===null){server.kill('SIGTERM');await once(server,'exit')}}
   function client(){
     let cookie

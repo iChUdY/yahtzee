@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.dicetable.yahtzee'
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig {
+        applicationId 'app.dicetable.yahtzee'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.kotlin.srcDir(rootProject.file('../engine/src/main/kotlin/cz/milionar/game/yahtzee/logic'))
+        main.assets.srcDir(rootProject.file('../public/assets'))
+    }
+}

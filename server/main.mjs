@@ -7,7 +7,7 @@ import {mkdirSync, createReadStream, statSync, readFileSync} from 'node:fs';
 import {resolve, extname, sep} from 'node:path';
 import {Game} from '../dist/engine.mjs';
 
-const data=resolve(process.env.HUB_DATA_DIR||'data'), publicDir=resolve('dist/site');
+const data=resolve(process.env.YAHTZEE_DATA_DIR||'data'), publicDir=resolve('dist/site');
 mkdirSync(data,{recursive:true,mode:0o700});
 const db=new DatabaseSync(resolve(data,'yahtzee.sqlite'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -19,15 +19,22 @@ CREATE TABLE IF NOT EXISTS scores(match TEXT NOT NULL, uid TEXT NOT NULL, name T
 CREATE INDEX IF NOT EXISTS scores_user ON scores(uid,at);
 CREATE INDEX IF NOT EXISTS scores_best ON scores(online,total DESC,at);
 `);
-const quick=process.env.NODE_ENV==='test'&&!process.env.HUB_PUBLIC_URL;
+const quick=process.env.NODE_ENV==='test'&&!process.env.YAHTZEE_PUBLIC_URL;
 const now=()=>Date.now(), q=(s,...a)=>db.prepare(s).all(...a), row=(s,...a)=>db.prepare(s).get(...a), run=(s,...a)=>db.prepare(s).run(...a);
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const crypt=promisify(scrypt), levels=[0x4681b1,0xc96b55,0x56917e,0xa27dba];
+const trustProxy=process.env.YAHTZEE_TRUST_LOCAL_PROXY==='1';
+function clientIP(req){
+  const peer=req.socket.remoteAddress||'unknown';
+  const loopback=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer);
+  return trustProxy&&loopback&&typeof req.headers['x-real-ip']==='string'?req.headers['x-real-ip'].slice(0,64):peer;
+}
 const rooms=new Map(), listeners=new Map(), rates=new Map();
-const live=process.env.HUB_PUBLIC_URL;
+const publicURL=process.env.YAHTZEE_PUBLIC_URL?new URL(process.env.YAHTZEE_PUBLIC_URL):null;
+if(publicURL&&(!['http:','https:'].includes(publicURL.protocol)||publicURL.username||publicURL.password||publicURL.search||publicURL.hash))throw new Error('YAHTZEE_PUBLIC_URL must be an HTTP(S) URL without credentials, query, or fragment');
 const release=process.env.RELEASE||(()=>{try{return readFileSync('RELEASE','utf8').trim()}catch{return 'dev'}})();
-const base=process.env.HUB_BASE_PATH||'';
-const ownOrigin=live?new URL(live).origin:null;
+const base=publicURL?.pathname.replace(/\/+$/,'')||'';
+const ownOrigin=publicURL?.origin??null;
 const null13=()=>Array(13).fill(null);
 const codeOf=()=>Array.from({length:6},()=> 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('');
 const error=(status,code)=>Object.assign(new Error(code),{status,code});
@@ -48,7 +55,7 @@ function session(req) {
 function issue(res,user=null) {
   const token=randomBytes(32).toString('hex'), h=digest(token), age=user?2592000:604800;
   run('INSERT INTO sessions VALUES (?,?,?)',h,user?.id||null,now()+age*1000);
-  res.setHeader('Set-Cookie',`yz_session=${token}; Path=${base||'/' }; Max-Age=${age}; HttpOnly; SameSite=Strict${live?'; Secure':''}`);
+  res.setHeader('Set-Cookie',`yz_session=${token}; Path=${base||'/' }; Max-Age=${age}; HttpOnly; SameSite=Strict${publicURL?.protocol==='https:'?'; Secure':''}`);
   return {h,id:user?.id||h,name:user?.name||'Host',user:!!user};
 }
 function source(req) {return ownOrigin||`http://${req.headers.host}`;}
@@ -62,7 +69,7 @@ async function body(req) {
 }
 function clean(x,max){return typeof x==='string'?x.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,max):'';}
 async function account(op,b,req,res,s) {
-  limited('auth:'+String(req.headers['x-real-ip']||req.socket.remoteAddress),16,60000);
+  limited('auth:'+clientIP(req),16,60000);
   const login=clean(b.login,40).toLowerCase(), pw=b.password, name=clean(b.name,22);
   if(!/^[a-z0-9_.-]{3,30}$/.test(login)||typeof pw!=='string'||pw.length<10||pw.length>128)fail('credentials');
   if(op==='register'){
@@ -253,7 +260,7 @@ const server=http.createServer(async(req,res)=>{
       let s=session(req);
       if(req.method==='GET'){
         if(path==='/api/hello'){
-          if(!s){limited('guest:'+String(req.headers['x-real-ip']||req.socket.remoteAddress),60,60000);s=issue(res);}
+          if(!s){limited('guest:'+clientIP(req),60,60000);s=issue(res);}
           return json(res,{account:s.user?{name:s.name,id:s.id}:null,rooms:lobbyList(s),hall:hall(s),profile:profile(s)});
         }
         if(path==='/api/state'){

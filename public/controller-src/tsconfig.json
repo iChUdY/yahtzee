@@ -7,7 +7,7 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "noEmit": true,
     "resolveJsonModule": true,
-    "paths": { "@milionar/game-sdk/*": ["../../../shared/game-sdk/web/*"] }
+    "paths": { "@yahtzee/controller/*": ["../sdk/*"] }
   },
   "include": ["*.ts"]
 }

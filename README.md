@@ -1,12 +1,20 @@
 # Yahtzee | Zimní stůl
 
-Samostatný webový projekt v Projectoru. Produkce: https://hosting.pilsfree.net/chudy/yahtzee/
+> **Neoficiální, nezávislá implementace.** Z původní aplikace pro iPad jsme nepoužili žádný kód, grafiku, zvuk ani jiný asset. Vzhled a chování hry jsme vytvořili znovu s pomocí AI podle popisu a referencí. Projekt není spojený s původním vydavatelem ani s vlastníky značky. Je poskytován „tak, jak je“, bez záruk; použití je na vlastní odpovědnost. [Původ souborů a licence](THIRD_PARTY_NOTICES.md).
 
-- **Proti počítači:** 1 člověk a 1–3 boti, klidně bez účtu.
-- **Na střídačku:** 2–4 lidé na jediném zařízení, s potvrzením předání na dalším tahu. Bez účtu.
-- **Online:** registrace přezdívkou a heslem, pozvánka odkazem/kódem, veřejný nebo neveřejný stůl, celkem maximálně čtyři hráči, chat před partií i během ní. Když se klient znovu připojí stejným účtem, sedne si na původní místo. Host může doplnit volná místa boty.
-- **Účet:** vlastní historie, skóre a statistiky. Veřejný žebříček bere jen online partie s více lidmi. Partie hosta nevytváří záznam v žebříčku. Domácí partie uložená pod přihlášeným účtem se eviduje pouze pro první (přihlášené) místo.
-- **Vzhled:** mobil používá upravenou integraci současného originálního webového ovladače. Pozadí, efekty, hudba a výsledková sekvence jsou ze hry GameCenter. Plocha pro široké obrazovky je webová rekonstrukce TV stolu, nikoli bitmapový otisk obrazovky Androidu. Složka `reference/` zachovává TV podklady použité při portu.
+Pět kostek, třináct kombinací a zimní stůl pro jednoho až čtyři hráče. V jednom repozitáři najdeš web, vlastní server pro online partie a nativní Android.
+
+**[Hrát živé demo na HUBu](https://hosting.pilsfree.net/chudy/yahtzee/)** · [Spustit vlastní server](docs/SELF-HOST.md) · [Sestavit Android](android/README.md) · [Portovat na iPhone a iPad](docs/IPAD-PORT.md)
+
+Demo běží na veřejném hostingu. Vlastní instalace tuto adresu ani žádnou službu původní aplikace nepotřebuje.
+
+| Režim | Kde hraješ | Připojení |
+| --- | --- | --- |
+| Proti počítači | Web a Android · 1 člověk, 1–3 boti | Bez účtu, offline |
+| Na střídačku | Web a Android · 2–4 lidé na jednom zařízení | Bez účtu, offline |
+| Online | Web · až 4 hráči, pozvánky, chat a výsledky | Vlastní server a účet na něm |
+
+Ve webu je offline režim dostupný po prvním úplném načtení přes HTTPS nebo localhost.
 
 ## Jak hra vypadá
 
@@ -18,17 +26,11 @@ Samostatný webový projekt v Projectoru. Produkce: https://hosting.pilsfree.net
 </tr>
 </table>
 
-Snímky z odehrané ukázkové partie ve WebKitu v rozměrech iPhonu a iPadu. Zobrazují webovou hru, ne nativní aplikaci.
+Snímky z webové hry ve WebKitu v rozměrech iPhonu a iPadu, nikoli z nativní aplikace.
 
-## Port pro iPad a iPhone
+## Web a online server
 
-Začni v [návodu pro iPadOS a iOS](docs/IPAD-PORT.md). Popisuje nativní postup i rychlý prototyp ve WebKitu, včetně ovládání, síťové hry, statistik a testů. Větev `main` obsahuje aktuální webovou hru; historický tag `v1.0.22` zachovává ranní export pro Android GameCenter.
-
-Zdroj webu: Projector `b4c9c75`, který je nasazený na HUBu. Veřejný export neobsahuje databázi, registrace, chat, klíče, lokální konfiguraci ani historii pracovního repozitáře.
-
-## Lokální spuštění
-
-Node 26, JDK 17. Gradle wrapper potřebuje při prvním spuštění síť.
+Node.js 26 a JDK 17:
 
 ```sh
 npm ci
@@ -37,17 +39,22 @@ npm start
 # http://127.0.0.1:4581/
 ```
 
-Herní jádro vzniká z aktuální Kotlinové verze GameCenter s Kotlin/JS IR. JS úpravy jsou ohraničené rozhraním JSON a kolekcí; pravidla, RNG, boti, výpočet štěstí a titulů běží na serveru. Node 26 používá vestavěný SQLite pro účty, relace, rozehrané stoly a výsledky. WebSocket přenáší projekce a náhled třesení kalíškem, potvrzené tahy jdou přes HTTP a kontrolují místo i revizi. Klient ani síťová animace nemohou volit výsledek hodu.
+Herní pravidla, kostky, boti, štěstí a tituly mají společný Kotlinový základ. Web i server používají kompilaci Kotlin/JS. Offline partie se ukládají jen v prohlížeči. Online tahy kontroluje server; účty, stoly a výsledky má ve vlastní SQLite databázi. Po rozehrání online partie nepřecházejí výsledky z offline hry do veřejného žebříčku.
 
-Vývojové úložiště je `data/`; produkce používá trvalý adresář HUBu. Rozpracované stoly se po 14 dnech nečinnosti uklidí; výsledky účtů zůstávají. Hesla se neukládají v čitelné formě. Chat je uvnitř stolu a drží posledních 60 zpráv, nikoli veřejnou historii.
+Viz [self-hosting a konfigurace](docs/SELF-HOST.md). Webový statický build je v `dist/site/`; pro online režim použij server v tomto repozitáři.
 
-## Testy a vydání
+## Nativní Android
+
+Viz [Android: sestavení a testy](android/README.md). Je to samostatná aplikace, ne plugin ani obal webu.
+
+## Testy
 
 ```sh
-npm test                        # přesné hodnocení, 4 účty / 52 tahů, chat, bot, restart
+npm test
 npx playwright install chromium webkit
-QA_URL=http://127.0.0.1:4581/ npm test   # navíc rozhraní v prohlížeči
-./scripts/deploy.sh --create    # poprvé; další vydání bez --create
+QA_URL=http://127.0.0.1:4581/ npm test
 ```
 
-Aplikace očekává odebrání prefixu routerem, ale všechny klientské URL jsou relativní. Private data ani reference se nenasazují.
+Rozšířený test online rozhraní se zapíná přes `QA_ONLINE_URL`; použij prázdnou testovací databázi, protože test založí účty a stůl. Offline test prověřuje i zásadní scénář: znovu načíst již uloženou webovou hru bez sítě.
+
+Historický tag `v1.0.22` je původní export, ne vstupní verze pro nový port. Databáze, účty, chat a privátní konfigurace nejsou v repozitáři. [Poznámky k assetům a právům](THIRD_PARTY_NOTICES.md).

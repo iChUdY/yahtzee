@@ -1,6 +1,7 @@
 import {locale} from '../public/controller-src/text'
 import type {View} from '../public/controller-src/model'
 import {TvBoard} from './tv/stage'
+import {LocalGame,isLocalMode} from './local-game'
 locale('cs')
 type State = {code:string;title:string;phase:'lobby'|'play'|'pause'|'results';mode:'solo'|'online'|'local';chat:{id:string;n:string;text:string}[];view:View}
 type Info = {account:{name:string;id:string}|null;rooms:{code:string;title:string;n:number;bots:number}[];hall:NonNullable<View['hall']>;profile:any}
@@ -11,11 +12,13 @@ function block(...contents:HTMLElement[]){const e=el('div','','actions');e.appen
 function lab(title:string,control:HTMLElement){const e=el('label',title);e.append(control);return e}
 function input(placeholder='', type='text'){const e=el('input');e.type=type;e.placeholder=placeholder;return e}
 const screen=$('screen'), stage=$('stage'), canvasMode=matchMedia('(min-width: 700px) and (min-height: 510px)')
-let info:Info, state:State|null=null, zone='', code='', ws:WebSocket|null=null, retry=0, generation=0, poll=0
+const guest=():Info=>({account:null,rooms:[],hall:{records:[],players:[]},profile:null})
+let info:Info=guest(), state:State|null=null, zone='', code='', ws:WebSocket|null=null, retry=0, generation=0, poll=0, local:LocalGame|null=null
+if('serviceWorker' in navigator)void navigator.serviceWorker.register('./worker.js').catch(()=>{})
 let port:MessagePort|null=null, frame:HTMLIFrameElement|null=null, tvBoard:TvBoard|null=null, nonce='', interaction='', toastTimer=0, busy=false, chatRender='', invite=''
 let currentRoll=0,lastFX=0,fxTimers:number[]=[], sound=localStorage.getItem('yahtzee-sound')!=='off', soundPath='', finaleTimer=0, resultTimer=0, finaleId='', finaleDue=0, lastRattle=0
 const music=new Audio(); music.preload='none';music.loop=true;music.volume=.39
-const messages:Record<string,string>={login:'Přihlašovací jméno nebo heslo nesouhlasí.',credentials:'Jméno má mít 3–30 znaků bez mezer a heslo aspoň 10 znaků.',taken:'Toto přihlašovací jméno už někdo používá.',name:'Zadej přezdívku o alespoň dvou znacích.',slow:'Příliš mnoho akcí. Zkus to za chvíli.',room:'Tento stůl se nepodařilo najít.',full:'Stůl je plný nebo už rozehraný.',players:'K zahájení potřebuješ aspoň dva hráče včetně počítače.',account:'Pro online hru se přihlas.',names:'Každý u stolu potřebuje jiné jméno.',stale:'Stůl se mezitím změnil. Zkus akci znovu.',move:'Teď tento tah nejde provést.',offline:'Spojení vypadlo. Hra zůstává uložená.'}
+const messages:Record<string,string>={login:'Přihlašovací jméno nebo heslo nesouhlasí.',credentials:'Jméno má mít 3–30 znaků bez mezer a heslo aspoň 10 znaků.',taken:'Toto přihlašovací jméno už někdo používá.',name:'Zadej přezdívku o alespoň dvou znacích.',slow:'Příliš mnoho akcí. Zkus to za chvíli.',room:'Tento stůl se nepodařilo najít.',full:'Stůl je plný nebo už rozehraný.',players:'K zahájení potřebuješ aspoň dva hráče včetně počítače.',account:'Pro online hru se přihlas.',names:'Každý u stolu potřebuje jiné jméno.',stale:'Stůl se mezitím změnil. Zkus akci znovu.',move:'Teď tento tah nejde provést.',offline:'Online stoly potřebují připojení. Proti počítači i na střídačku můžeš hrát offline.'}
 function note(code:string){clearTimeout(toastTimer);const n=$('notice');n.textContent=messages[code]||code;n.hidden=false;toastTimer=window.setTimeout(()=>n.hidden=true,3200)}
 async function api<T=any>(path:string,body?:object):Promise<T>{
   let r:Response
@@ -77,12 +80,13 @@ function removeBoard(){
 function localHome(){
   generation++;clearTimeout(retry);clearInterval(poll);clearTimeout(resultTimer);clearTimeout(finaleTimer)
   if(ws){ws.onclose=null;ws.close();ws=null}
+  local?.close();local=null
   state=null;code='';zone='';currentRoll=0;lastFX=0;clearFX();removeFrame();removeBoard();$('chat').hidden=true
-  document.querySelectorAll('dialog.tv-pause-dialog').forEach(d=>d.remove())
-  history.replaceState(null,'',location.pathname);top();soundTrack();void refreshHome()
+  document.querySelectorAll('dialog.tv-pause-dialog,dialog.handoff').forEach(d=>d.remove())
+  history.replaceState(null,'',location.pathname);top();soundTrack();landing();void refreshHome()
 }
 function editResult(r:State){
-  if(r.phase==='results'&&r.view.fin)r.view.hall=info?.hall
+  if(!local&&r.phase==='results'&&r.view.fin)r.view.hall=info.hall
   if(r.view.s==='pause')r.view.phoneMenu=undefined
   return r
 }
@@ -105,10 +109,10 @@ function receive(r:State){
   }
   if(r.view.award&&r.view.award.id!==lastFX&&r.view.award.age!<250){
     lastFX=r.view.award.id
-    fx(r.view.award.cat===11&&r.view.award.pts>=50?'yahtzee':r.view.award.bonus?'bonus':'score')
+    fx(r.view.award.row===11&&r.view.award.pts>=50?'yahtzee':r.view.award.bonus?'bonus':'score')
   }
   if(old==='lobby'&&r.phase==='play'){currentRoll=0;lastFX=0}
-  if(old!=='results'&&r.phase==='results')void api<Info>('hello').then(d=>{info=d;if(state?.code===r.code&&state.phase==='results'){state.view.hall=d.hall;push()}}).catch(()=>{})
+  if(!local&&old!=='results'&&r.phase==='results')void api<Info>('hello').then(d=>{info=d;if(state?.code===r.code&&state.phase==='results'){state.view.hall=d.hall;push()}}).catch(()=>{})
   clearTimeout(resultTimer)
   const wait=r.view.fin&&r.phase==='results'?-r.view.fin.age:0
   if(canvasMode.matches&&zone==='board'&&wait>0){
@@ -136,7 +140,7 @@ function openPauseDialog(){
   ]
   if(r.mode==='online')items.push(btn('Chat u stolu',()=>{d.close();$('chat').hidden=false;$('messages').scrollTop=$('messages').scrollHeight;$('chat-text').focus()}))
   items.push(btn(r.mode==='online'?'Odejít ze stolu':'Uložit a odejít',()=>{d.close();localHome()}))
-  if(r.mode!=='online'&&r.phase!=='results')items.push(btn('Odejít bez uložení',protect(async()=>{await action('discard');localStorage.removeItem(r.mode==='solo'?'yahtzee-local-room':'yahtzee-pass-room');d.close();localHome()})))
+  if(r.mode!=='online'&&r.phase!=='results')items.push(btn('Odejít bez uložení',protect(async()=>{await action('discard');if(d.open)d.close();if(state)localHome()})))
   const p=el('section','','panel tv-pause-panel');p.append(...items)
   d.append(p)
   d.addEventListener('close',()=>d.remove(),{once:true})
@@ -156,17 +160,26 @@ async function openRoom(key:string){
   const stamp=++generation
   clearTimeout(retry);clearInterval(poll)
   if(ws){ws.onclose=null;ws.close();ws=null}
+  local?.close();local=null
   state=null;code=key;zone='';chatRender='';$('messages').replaceChildren();currentRoll=0;lastFX=0;removeFrame();removeBoard()
   const r=await api<State>('state?code='+encodeURIComponent(key));if(generation!==stamp)return
   history.replaceState(null,'','?stul='+encodeURIComponent(key))
-  if(r.mode!=='online')localStorage.setItem(r.mode==='solo'?'yahtzee-local-room':'yahtzee-pass-room',key)
   receive(r);connect(key,stamp)
   poll=window.setInterval(()=>{if(ws?.readyState!==WebSocket.OPEN)void stateCheck(key,stamp)},1400)
+}
+function useLocal(next:LocalGame){
+  generation++;clearTimeout(retry);clearInterval(poll)
+  if(ws){ws.onclose=null;ws.close();ws=null}
+  local?.close();local=next
+  state=null;code=next.code;zone='';currentRoll=0;lastFX=0;clearFX();removeFrame();removeBoard()
+  history.replaceState(null,'','?mistni='+next.code)
+  next.start()
 }
 async function action(op:string,at?:number, extra:object={}){
   if(!state)return
   const r=state
   if(op==='menu'&&r.phase==='pause')op='leaveDiscard'
+  if(local){const result=local.act(op,at);if(result==='home')localHome();return}
   await api('action',{code:r.code,t:r.view.t,op,at,...extra})
   if(ws?.readyState!==WebSocket.OPEN)void stateCheck(r.code,generation)
 }
@@ -184,14 +197,15 @@ function landing(){
   screen.replaceChildren(hero('Zimní stůl','Yahtzee',list,'Pět kostek, třináct kombinací a vždycky ještě jeden dobrý hod.'))
 }
 async function refreshHome(){
-  try{info=await api('hello');if(!state)landing()}catch{screen.replaceChildren(hero('Zimní stůl','Yahtzee',panel(el('p','Server teď neodpovídá.'),btn('Zkusit znovu',()=>void refreshHome(),true))))}
+  if(!navigator.onLine)return
+  try{info=await api('hello');if(!state&&zone==='home')landing()}catch{/* Network is optional for local play. */}
 }
 function single(){
   zone='solo'
   const select=el('select');for(const n of [1,2,3]){const o=el('option',String(n));o.value=String(n);select.append(o)}
-  const start=btn('Hrát',protect(async()=>{const r=await api('create',{mode:'solo',bots:Number(select.value)});await openRoom(r.code)}),true)
-  const prior=localStorage.getItem('yahtzee-local-room'), actions=block(start,btn('Zpět',landing))
-  if(prior)actions.insertBefore(btn('Pokračovat',protect(async()=>{try{await openRoom(prior)}catch(e){localStorage.removeItem('yahtzee-local-room');throw e}})),start)
+  const start=btn('Hrát',protect(async()=>{useLocal(LocalGame.create('solo',Number(select.value),[],receive))}),true)
+  const actions=block(start,btn('Zpět',landing))
+  if(LocalGame.has('solo'))actions.insertBefore(btn('Pokračovat',protect(async()=>{useLocal(LocalGame.load('solo',receive))})),start)
   screen.replaceChildren(hero('Partie pro jednoho','Hra proti PC',panel(lab('Počet hráčů počítače',select),actions)))
 }
 function passPlay(){
@@ -203,9 +217,9 @@ function passPlay(){
   count.onchange=draw;draw()
   const submit=el('button','Hrát','primary')
   f.append(lab('Počet hráčů u zařízení',count),names,submit)
-  f.onsubmit=e=>{e.preventDefault();submit.disabled=true;void(async()=>{try{const r=await api('create',{mode:'local',people:inputs.slice(0,Number(count.value)).map(x=>x.value)});await openRoom(r.code)}catch(e:any){note(e.message)}finally{submit.disabled=false}})()}
-  const acts=block(btn('Zpět',landing)), saved=localStorage.getItem('yahtzee-pass-room')
-  if(saved)acts.prepend(btn('Pokračovat',protect(async()=>{try{await openRoom(saved)}catch(e){localStorage.removeItem('yahtzee-pass-room');throw e}})))
+  f.onsubmit=e=>{e.preventDefault();submit.disabled=true;void(async()=>{try{useLocal(LocalGame.create('local',0,inputs.slice(0,Number(count.value)).map(x=>x.value),receive))}catch(e:any){note(e.message)}finally{submit.disabled=false}})()}
+  const acts=block(btn('Zpět',landing))
+  if(LocalGame.has('local'))acts.prepend(btn('Pokračovat',protect(async()=>{useLocal(LocalGame.load('local',receive))})))
   screen.replaceChildren(hero('Jedno zařízení · 2–4 hráči','Na střídačku',panel(f,acts)))
 }
 function auth(register:boolean){
@@ -360,16 +374,26 @@ window.addEventListener('keydown',e=>{
   }
 })
 void(async()=>{
+  const params=new URLSearchParams(location.search)
+  const mode=params.get('mistni')
+  if(isLocalMode(mode)){
+    try{useLocal(LocalGame.load(mode,receive));return}catch{history.replaceState(null,'',location.pathname)}
+  }
+  const key=params.get('stul')
+  if(!key||!/^[A-Z2-9]{6}$/.test(key)){landing();void refreshHome();return}
   try{
     info=await api('hello')
-    const key=new URLSearchParams(location.search).get('stul')
-    if(key&&/^[A-Z2-9]{6}$/.test(key)){
-      try{await openRoom(key);return}catch{}
-      invite=key
-      if(info.account){try{await join(key);return}catch(e:any){note(e.message)}}else{auth(false);return}
-    }
-    landing()
-  }catch{await refreshHome()}
+    try{await openRoom(key);return}catch{}
+    invite=key
+    if(info.account){try{await join(key);return}catch(e:any){note(e.message)}}else{auth(false);return}
+  }catch{note('offline')}
+  landing()
 })()
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){interaction='';if(code)void stateCheck(code,generation);push()}})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)return
+  interaction=''
+  if(local)receive(local.snapshot())
+  else if(code)void stateCheck(code,generation)
+  push()
+})

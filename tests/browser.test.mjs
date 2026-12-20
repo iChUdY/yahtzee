@@ -52,31 +52,64 @@ test('phone passes one device from first to second player and shows his live con
     await f.locator('button.tile:not([disabled])').first().waitFor({timeout:6000})
   }finally{await b.close()}
 })
-test('full mobile match opens the animated scorepad and player details',{timeout:26000,skip:!process.env.QA_FAST_URL},async()=>{
+test('full mobile local match opens the animated scorepad and player details',{timeout:45000,skip:!base},async()=>{
   const b=await webkit.launch()
   try{
     const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
-    await p.goto(process.env.QA_FAST_URL)
+    await p.clock.install()
+    await p.goto(base)
     await p.getByRole('button',{name:'Hrát na střídačku'}).click()
     await p.getByRole('button',{name:'Hrát',exact:true}).click()
     const f=p.frameLocator('iframe'), cup=f.locator('button.cup')
-    await cup.waitFor()
-    await p.evaluate(async()=>{
-      const code=new URLSearchParams(location.search).get('stul')
-      const state=()=>fetch('./api/state?code='+code).then(r=>r.json()).then(r=>r.view)
-      const act=(op,t,at)=>fetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,op,t,at})}).then(r=>{if(!r.ok)throw Error('action '+r.status)})
-      for(let i=0;i<26;i++){
-        let v=await state()
-        await act('roll',v.t)
-        do{await new Promise(r=>setTimeout(r,25));v=await state()}while(!v.me.eligible.some((x)=>x!=null))
-        await act('score',v.t,v.me.eligible.findIndex((x)=>x!=null))
-        await new Promise(r=>setTimeout(r,145))
-      }
-    })
-    await p.locator('.handoff').evaluateAll(nodes=>nodes.forEach(n=>n.close()))
+    for(let i=0;i<26;i++){
+      await cup.click({timeout:4000})
+      await p.clock.fastForward(1150)
+      await f.locator('button.tile:not([disabled])').first().click({timeout:4000})
+      if(i<25)await p.getByRole('button',{name:'Pokračovat',exact:true}).click({timeout:4000})
+    }
+    await p.clock.fastForward(900)
     await f.locator('.finale .pad').waitFor({state:'attached',timeout:7000})
     await f.locator('.finale').click()
     await f.locator('.cards button.card').first().click()
     assert.equal(await f.locator('dialog[open]').count(),1)
+  }finally{await b.close()}
+})
+
+test('warm browser reload goes offline and can play both local modes with no API', {timeout:30000,skip:!base}, async()=>{
+  const b=await chromium.launch(process.env.QA_CHROME?{channel:'chrome'}:{})
+  try{
+    const context=await b.newContext({viewport:{width:393,height:852},hasTouch:true,isMobile:true})
+    const p=await context.newPage()
+    await p.goto(base)
+    await p.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:10000})
+    const requests=[]
+    p.on('request',req=>{if(/\/api\/(create|action|state)(?:\?|$)/.test(req.url()))requests.push(req.url())})
+    await context.setOffline(true)
+    await p.reload()
+    await p.getByRole('button',{name:'Hrát proti počítači'}).click()
+    await p.getByRole('button',{name:'Hrát',exact:true}).click()
+    const f=p.frameLocator('iframe')
+    await f.locator('button.cup').click()
+    await f.locator('button.tile:not([disabled])').first().click()
+    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('yahtzee-offline-v1-solo')).counter>=3)
+    await p.reload()
+    await f.locator('button.cup').waitFor()
+    assert.match(p.url(),/mistni=solo/)
+    await p.goto(base)
+    await p.getByRole('button',{name:'Hrát na střídačku'}).click()
+    await p.getByRole('button',{name:'Hrát',exact:true}).click()
+    await f.locator('button.cup').click()
+    await f.locator('button.tile:not([disabled])').first().click()
+    await p.getByRole('heading',{name:'Předat zařízení'}).waitFor()
+    await p.getByRole('button',{name:'Pokračovat',exact:true}).click()
+    await f.locator('button.cup').click()
+    await f.locator('button.tile:not([disabled])').first().waitFor()
+    await f.getByRole('button',{name:'Pauza',exact:true}).click()
+    await f.getByRole('button',{name:'Uložit a odejít',exact:true}).click()
+    await p.getByRole('button',{name:'Hrát na střídačku'}).click()
+    await p.getByRole('button',{name:'Pokračovat',exact:true}).click()
+    await f.getByRole('button',{name:'Pokračovat',exact:true}).click()
+    await f.locator('button.tile:not([disabled])').first().waitFor()
+    assert.deepEqual(requests,[])
   }finally{await b.close()}
 })

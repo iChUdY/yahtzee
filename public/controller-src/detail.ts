@@ -84,7 +84,7 @@ export class Detail extends Sheet {
     this.key=v.t
     this.card=-1
     const content=el('section','choice')
-    const ok=button('gold',t('menu'),()=>{
+    const ok=button('gold',t(v.localGame?'leaveDiscard':'menu'),()=>{
       if(!this.root.open||v.t!==this.view().t)return
       this.close()
       this.dispatch('menu')

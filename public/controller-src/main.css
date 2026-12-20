@@ -1,4 +1,4 @@
-@import '@milionar/game-sdk/base.css';
+@import '@yahtzee/controller/base.css';
 @import './table.css';
 @import './folio.css';
 @import './finale.css';

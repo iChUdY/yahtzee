@@ -1,5 +1,5 @@
-/** A player's face: a picture only while connected, otherwise the initial in the player's colour. */
-export type Person = {n:string; c:number; avatar?:string; st?:TitleId}
+/** A player's graphic: their initial in the player's colour, plus an optional award. */
+export type Person = {n:string; c:number; st?:TitleId}
 export type Seat = Person & {
   bot:boolean; online:boolean
   scores:(number|null)[]; upper:number; lower:number; bonus:number; joker:number; total:number
@@ -20,7 +20,8 @@ export type Roll = {
   id:number; seed:number; from:number[]; to:number[]; held:boolean[]; ms:number; age:number
 }
 export type View = {
-  phoneMenu?: import("@milionar/game-sdk/phone-menu").PhoneMenuModel
+  localGame?: boolean
+  phoneMenu?: import("@yahtzee/controller/phone-menu").PhoneMenuModel
   phonePause?: boolean
   s:'menu'|'setup'|'play'|'pause'|'results'
   t:string; round:number; a:number; dice:number[]; held:boolean[]; rolls:number; seats:Seat[]
@@ -50,12 +51,5 @@ export function avatar(seat:Person) {
   const face=el('span','avatar',Array.from(seat.n.trim())[0]?.toLocaleUpperCase()||'•')
   face.style.setProperty('--seat',colour(seat.c))
   face.setAttribute('aria-hidden','true')
-  if(seat.avatar && /^\/gc\/v1\/avatar\/[a-f0-9]{18}\.jpg$/.test(seat.avatar)){
-    const img=el('img')
-    img.alt=''
-    img.onerror=()=>img.remove()
-    img.src=seat.avatar
-    face.append(img)
-  }
   return face
 }

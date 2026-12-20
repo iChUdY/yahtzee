@@ -36,6 +36,8 @@ export const strings={
   select:['Zapsat body','Zapísať body','Record score'],
   scratch:['Zapsat nulu','Zapísať nulu','Score zero'],
   warn:['Do tohoto políčka už nepůjde znovu hrát.','Toto políčko už nebude možné vybrať.','This box cannot be used again.'],
+  leaveSaved:['Uložit a odejít','Uložiť a odísť','Save and leave'],
+  leaveDiscard:['Odejít bez uložení','Odísť bez uloženia','Leave without saving'],
   exit:['Vrátit se do menu?','Vrátiť sa do menu?','Return to the menu?'],
   cancel:['Zrušit','Zrušiť','Cancel'], error:['Tah nebyl potvrzen. Zkontroluj stav na TV.','Ťah nebol potvrdený. Skontroluj stav na TV.','Move not confirmed. Check the TV.'],
   na:['Zatím nelze vybrat','Zatiaľ nedostupné','Not available yet'],

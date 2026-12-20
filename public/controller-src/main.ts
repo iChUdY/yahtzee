@@ -1,5 +1,5 @@
-import { controller } from '@milionar/game-sdk/bridge'
-import { bindPhoneMenu } from '@milionar/game-sdk/phone-menu'
+import { controller } from '@yahtzee/controller/bridge'
+import { bindPhoneMenu } from '@yahtzee/controller/phone-menu'
 import { cloth, stamp } from './art'
 import { menuIcon } from './icons'
 import { Cup } from './gesture'
@@ -295,7 +295,7 @@ function updateButtons(){
   round.textContent=t('round')+' '+Math.min(view.round,13)+' / 13'
   active.textContent=view.roll?t('rolling'):focus
   stampScore.textContent=t('upper')+': '+s.upper+' / 63'+(s.bonus>0?'  +'+s.bonus:'')
-  const picKey=[view.a,s.n,s.avatar,s.st].join('|')
+  const picKey=[view.a,s.n,s.st].join('|')
   if(plaque.dataset.id!==picKey){
     plaque.replaceChildren(face(s),el('small','',s.bot?t('bots'):s.n))
     plaque.dataset.id=picKey

@@ -1,1 +1,0 @@
-{"runtime":"node","runtimeVersion":"26","install":"npm ci --omit=dev","build":null,"start":"npm start","health":{"http":"/api/health"},"persist":["data"],"strategy":"restart","memoryLimitMB":384}

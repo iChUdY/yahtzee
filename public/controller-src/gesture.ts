@@ -1,4 +1,4 @@
-import type { Link } from '@milionar/game-sdk/bridge'
+import type { Link } from '@yahtzee/controller/bridge'
 import { cupImage } from './art'
 import { el, lowMotion } from './model'
 import { play, silence } from './sound'

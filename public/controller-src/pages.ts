@@ -47,7 +47,11 @@ export function showPage(v:View, armed:boolean, dispatch:Fire, inspect:(at:numbe
   const hall=()=>folioButton('records','star',t('records'),false,records)
   if(pause) {
     box.append(playerRows(v,inspect))
-    if(admin)actions.append(operation('resume',t('resume'),true),button('secondary',t('menu'),confirmExit))
+    if(admin){
+      actions.append(operation('resume',t('resume'),true))
+      if(v.localGame)actions.append(folioButton('leaveSaved','save',t('leaveSaved'),false,()=>dispatch('leaveSaved')))
+      actions.append(button('secondary',t(v.localGame?'leaveDiscard':'menu'),confirmExit))
+    }
     else box.append(el('p','note',t('waiting')))
   } else {
     const conf=v.config
