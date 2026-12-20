@@ -17,7 +17,7 @@ for(const [name,browser,options] of [
       })
       const master=p.locator('#audio')
       await p.goto(base)
-      assert.equal(await master.getAttribute('aria-pressed'),'true')
+      await p.locator('#audio[aria-pressed=true]').waitFor()
       await p.getByRole('button',{name:'Hrát proti počítači'}).click()
       if(name.startsWith('mobile')){
         await p.getByRole('button',{name:'Hrát',exact:true}).click()
@@ -37,7 +37,7 @@ for(const [name,browser,options] of [
         await p.waitForFunction(()=>localStorage.getItem('yahtzee-sound')==='off')
       }
       await p.goto(base)
-      assert.equal(await master.getAttribute('aria-pressed'),'false')
+      await p.locator('#audio[aria-pressed=false]').waitFor()
       if(name.startsWith('mobile')){
         await p.getByRole('button',{name:'Hrát proti počítači'}).click()
         await p.getByRole('button',{name:'Hrát',exact:true}).click()

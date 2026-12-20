@@ -378,6 +378,7 @@ $<HTMLFormElement>('chat-form').onsubmit=e=>{
   void action('chat',undefined,{text:val}).then(()=>{if(x.value===val)x.value=''}).catch(e=>note(e.message))
 }
 canvasMode.addEventListener('change',()=>{if(state)renderRoom()})
+soundTrack()
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&zone==='board'&&state){
     e.preventDefault()
