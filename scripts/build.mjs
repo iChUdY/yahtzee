@@ -17,6 +17,7 @@ await build({entryPoints:['public/controller-src/main.ts','public/controller-src
 await build({entryPoints:['web/app.ts','web/style.css'],bundle:true,minify:true,target:['safari15','chrome100'],outdir:'dist/site',alias,external:['assets/*']});
 cpSync('public/controller-src/index.html','dist/site/controller/index.html');
 cpSync('web/index.html','dist/site/index.html');
+cpSync('web/manifest.webmanifest','dist/site/manifest.webmanifest');
 cpSync('public/assets','dist/site/assets',{recursive:true});
 
 const base='dist/site';

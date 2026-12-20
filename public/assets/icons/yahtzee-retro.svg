@@ -1,0 +1,40 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ivory dice and a cobalt cup on red felt">
+<defs>
+ <radialGradient id="felt" cx=".40" cy=".29" r=".8"><stop stop-color="#d94a3b"/><stop offset=".50" stop-color="#991c2e"/><stop offset="1" stop-color="#360817"/></radialGradient>
+ <linearGradient id="rim" x2=".83" y2="1"><stop stop-color="#914419"/><stop offset=".26" stop-color="#ffda87"/><stop offset=".45" stop-color="#fff3ba"/><stop offset=".57" stop-color="#bd762f"/><stop offset=".81" stop-color="#fed17e"/><stop offset="1" stop-color="#783112"/></linearGradient>
+ <linearGradient id="cup" x2="1" y2=".24"><stop stop-color="#05142d"/><stop offset=".29" stop-color="#3a70a2"/><stop offset=".53" stop-color="#2a5786"/><stop offset=".86" stop-color="#0b1c45"/><stop offset="1" stop-color="#071424"/></linearGradient>
+ <linearGradient id="ivory" x2=".84" y2="1"><stop stop-color="#fffbeb"/><stop offset=".61" stop-color="#fff1cd"/><stop offset="1" stop-color="#dfa771"/></linearGradient>
+ <linearGradient id="side" x2=".70" y2="1"><stop stop-color="#b37549"/><stop offset="1" stop-color="#724030"/></linearGradient>
+ <linearGradient id="pip" x2="0" y2="1"><stop stop-color="#412225"/><stop offset="1" stop-color="#1b0c1a"/></linearGradient>
+ <pattern id="cloth" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 5 5 0M3 8l5-5" stroke="#fdd097" stroke-opacity=".15" stroke-width="1"/></pattern>
+</defs>
+<path fill="url(#felt)" d="M0 0h512v512H0z"/>
+<path fill="url(#cloth)" d="M0 0h512v512H0z" opacity=".6"/>
+<path d="M90 13h332a77 77 0 0 1 77 77v332a77 77 0 0 1-77 77H90a77 77 0 0 1-77-77V90a77 77 0 0 1 77-77Z" fill="none" stroke="#3b0e1a" stroke-width="20"/>
+<path d="M90 13h332a77 77 0 0 1 77 77v332a77 77 0 0 1-77 77H90a77 77 0 0 1-77-77V90a77 77 0 0 1 77-77Z" fill="none" stroke="url(#rim)" stroke-width="12"/>
+<path d="M79 244c79-98 186-165 327-155M69 258c113-80 207-132 359-135" fill="none" stroke="#fcb169" stroke-opacity=".23" stroke-width="3"/>
+<path d="m385 92 5 12 13 5-13 5-5 13-5-13-13-5 13-5zM412 159l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="#ffe5a0" opacity=".88"/>
+<g transform="translate(259 77) rotate(34 61 96)">
+ <path d="M0 31h120l-14 145c-3 40-94 40-98 0z" fill="#260917" opacity=".7" transform="translate(8 11)"/>
+ <path d="M0 31h120l-14 145c-3 40-94 40-98 0z" fill="url(#cup)" stroke="#080f2b" stroke-width="5"/>
+ <path d="m19 47 12 130m11-120 6 127m13-121 2 123m22-127-6 125m23-134-12 127" fill="none" stroke="#79a2c2" stroke-opacity=".45" stroke-width="5" stroke-linecap="round"/>
+ <path d="M10 161c24 20 73 23 98-1l-2 17c-19 21-74 23-98-1z" fill="url(#rim)" opacity=".84"/>
+ <ellipse cx="60" cy="31" rx="60" ry="29" fill="url(#rim)" stroke="#614024" stroke-width="3"/>
+ <ellipse cx="60" cy="31" rx="51" ry="22" fill="#071127" stroke="#ffd38d" stroke-width="2"/>
+ <path d="M15 28c21-17 63-20 87-3" fill="none" stroke="#3d5775" stroke-width="4" stroke-linecap="round"/>
+</g>
+<g transform="translate(199 321) rotate(19 81 63)">
+ <path d="M16 20h150v110q-4 25-32 28H28q-26-2-26-26z" fill="#300e21" opacity=".62" transform="translate(12 8)"/>
+ <path d="M2 80h164v45q0 24-23 27H30Q3 149 2 129Z" fill="url(#side)" stroke="#6b372a" stroke-width="4"/>
+ <rect width="163" height="124" rx="23" fill="url(#ivory)" stroke="#a76b43" stroke-width="4"/>
+ <rect x="4" y="4" width="155" height="116" rx="19" fill="none" stroke="#fff9df" stroke-width="3" opacity=".78"/>
+ <g fill="url(#pip)"><circle cx="40" cy="31" r="13"/><circle cx="82" cy="62" r="13"/><circle cx="124" cy="93" r="13"/></g>
+</g>
+<g transform="translate(94 199) rotate(-17 77 66)">
+ <path d="M12 43h160v109q-4 28-29 30H35q-26-1-27-27z" fill="#300e21" opacity=".65" transform="translate(9 9)"/>
+ <path d="M0 76h162v61q0 25-27 27H29Q1 162 0 138Z" fill="url(#side)" stroke="#6b372a" stroke-width="4"/>
+ <rect width="162" height="134" rx="24" fill="url(#ivory)" stroke="#a76b43" stroke-width="4"/>
+ <rect x="4" y="4" width="154" height="126" rx="19" fill="none" stroke="#fff9df" stroke-width="3" opacity=".81"/>
+ <g fill="url(#pip)"><circle cx="38" cy="35" r="13"/><circle cx="124" cy="35" r="13"/><circle cx="81" cy="67" r="13"/><circle cx="38" cy="100" r="13"/><circle cx="124" cy="100" r="13"/></g>
+</g>
+</svg>
