@@ -1,3 +1,4 @@
+import {shareMetadata} from '../lib/share-metadata.mjs';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {WebSocketServer} from 'ws';
@@ -249,7 +250,7 @@ function act(r,s,b) {
   }
   renew(r);
 }
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.webmanifest':'application/manifest+json','.png':'image/png','.json':'application/json','.ogg':'audio/ogg','.wav':'audio/wav'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.jpg':'image/jpeg','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.json':'application/json','.ogg':'audio/ogg','.wav':'audio/wav'};
 const server=http.createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; media-src 'self'");
@@ -285,7 +286,12 @@ const server=http.createServer(async(req,res)=>{
       fail('missing',404);
     }
     if(req.method!=='GET'&&req.method!=='HEAD')fail('missing',404);
-    const file=resolve(publicDir,path==='/'?'index.html':'.'+path);
+    if(path==='/'||path==='/hrat'||path==='/index.html'){
+      const html=shareMetadata(readFileSync(resolve(publicDir,'index.html'),'utf8'),publicURL);
+      res.writeHead(200,{'Content-Type':types['.html'],'Content-Length':Buffer.byteLength(html),'Cache-Control':'no-store'});
+      res.end(req.method==='HEAD'?undefined:html);return;
+    }
+    const file=resolve(publicDir,'.'+path);
     if(!file.startsWith(publicDir+sep)||!types[extname(file)])fail('missing',404);
     let st;try{st=statSync(file);}catch{fail('missing',404);}
     if(!st.isFile())fail('missing',404);

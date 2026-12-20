@@ -1,3 +1,4 @@
+import {shareMetadata} from '../lib/share-metadata.mjs';
 import {build} from 'esbuild';
 import {cpSync, mkdirSync, rmSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {resolve,join} from 'node:path';
@@ -16,7 +17,7 @@ const alias={'@yahtzee/controller':resolve('public/sdk'),'@yahtzee/engine':resol
 await build({entryPoints:['public/controller-src/main.ts','public/controller-src/main.css'],bundle:true,minify:true,target:['safari15','chrome100'],outdir:'dist/site/controller',alias});
 await build({entryPoints:['web/app.ts','web/style.css'],bundle:true,minify:true,target:['safari15','chrome100'],outdir:'dist/site',alias,external:['assets/*']});
 cpSync('public/controller-src/index.html','dist/site/controller/index.html');
-cpSync('web/index.html','dist/site/index.html');
+writeFileSync('dist/site/index.html',shareMetadata(readFileSync('web/index.html','utf8'),process.env.YAHTZEE_SHARE_URL||process.env.YAHTZEE_PUBLIC_URL));
 cpSync('web/manifest.webmanifest','dist/site/manifest.webmanifest');
 cpSync('public/assets','dist/site/assets',{recursive:true});
 
